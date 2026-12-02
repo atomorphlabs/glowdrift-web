@@ -1,0 +1,77 @@
+{
+  "id": "/glowdrift/",
+  "name": "Glowdrift",
+  "short_name": "Glowdrift",
+  "description": "One tap. Drift through the light. A glowing one-tap arcade game with characters, skins, daily challenges and insights.",
+  "lang": "en",
+  "dir": "ltr",
+  "start_url": "./?source=pwa",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#07081a",
+  "theme_color": "#07081a",
+  "categories": [
+    "games",
+    "entertainment"
+  ],
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "icons/maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "screenshots/1-menu.webp",
+      "sizes": "540x1076",
+      "type": "image/webp",
+      "form_factor": "narrow",
+      "label": "Glowdrift"
+    },
+    {
+      "src": "screenshots/2-gameplay.webp",
+      "sizes": "540x1076",
+      "type": "image/webp",
+      "form_factor": "narrow",
+      "label": "Glowdrift"
+    },
+    {
+      "src": "screenshots/4-insights.webp",
+      "sizes": "540x1076",
+      "type": "image/webp",
+      "form_factor": "narrow",
+      "label": "Glowdrift"
+    },
+    {
+      "src": "screenshots/desktop.webp",
+      "sizes": "1280x800",
+      "type": "image/webp",
+      "form_factor": "wide",
+      "label": "Glowdrift on desktop"
+    }
+  ],
+  "launch_handler": {
+    "client_mode": "focus-existing"
+  }
+}

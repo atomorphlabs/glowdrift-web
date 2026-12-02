@@ -1,0 +1,1621 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="48x48" href="icons/favicon-48.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="application-name" content="Glowdrift">
+<meta name="apple-mobile-web-app-title" content="Glowdrift">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="description" content="One tap. Drift through the light. A glowing one-tap arcade game with characters, skins, daily challenges and insights.">
+<meta property="og:title" content="Glowdrift">
+<meta property="og:description" content="One tap. Drift through the light. A glowing one-tap arcade game with characters, skins, daily challenges and insights.">
+<meta property="og:image" content="icons/icon-512.png">
+<meta name="format-detection" content="telephone=no">
+<style>html,body{background:#07081a;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}</style>
+<script>/* Glowdrift native bridge: only active inside the Android/iOS app (Capacitor).
+   Uses the low-level Capacitor bridge so no bundler is needed. */
+(function () {
+  var C = window.Capacitor;
+  if (!C || !C.isNativePlatform || !C.isNativePlatform()) return;
+  function call(plugin, method, opts) {
+    try { return C.nativePromise(plugin, method, opts || {}); }
+    catch (e) { return Promise.reject(e); }
+  }
+  function quiet(p) { if (p && p.catch) p.catch(function () {}); }
+
+  window.GlowNative = {
+    platform: C.getPlatform ? C.getPlatform() : 'native',
+    // Map the game's vibrate() patterns to proper native haptics
+    buzz: function (p) {
+      if (Array.isArray(p)) {
+        var total = p.reduce(function (a, b) { return a + b; }, 0);
+        quiet(call('Haptics', 'notification', { type: total >= 140 ? 'ERROR' : 'SUCCESS' }));
+      } else {
+        var d = p || 10;
+        quiet(call('Haptics', 'impact', { style: d >= 25 ? 'HEAVY' : d >= 15 ? 'MEDIUM' : 'LIGHT' }));
+      }
+      return true;
+    },
+    // Native share sheet with the score card image
+    share: async function (canvas, text) {
+      var data = canvas.toDataURL('image/png').split(',')[1];
+      var file = await call('Filesystem', 'writeFile', { path: 'glowdrift-score.png', data: data, directory: 'CACHE' });
+      try {
+        await call('Share', 'share', { title: 'Glowdrift', text: text, files: [file.uri], dialogTitle: 'Glowdrift' });
+      } catch (e) {
+        if (/cancel/i.test((e && (e.message || e.errorMessage)) || '')) return true;
+        throw e;
+      }
+      return true;
+    }
+  };
+
+  // Android back button: close sheets, pause a run, otherwise leave the app
+  try {
+    C.nativeCallback('App', 'addListener', { eventName: 'backButton' }, function () {
+      if (window.GlowGame && window.GlowGame.onBack()) return;
+      C.nativeCallback('App', 'exitApp', {});
+    });
+  } catch (e) {}
+
+  // Pause when the app goes to the background
+  try {
+    C.nativeCallback('App', 'addListener', { eventName: 'pause' }, function () {
+      if (window.GlowGame) window.GlowGame.onPause();
+    });
+  } catch (e) {}
+
+  window.addEventListener('load', function () {
+    quiet(call('StatusBar', 'setStyle', { style: 'DARK' }));
+    setTimeout(function () { quiet(call('SplashScreen', 'hide', { fadeOutDuration: 300 })); }, 250);
+  });
+})();
+</script>
+<title>Glowdrift</title>
+<meta name="theme-color" content="#07081a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="fonts/fonts.css">
+<style>
+/* Layout: one portrait play column (canvas world) with glass overlays floating above it; ambient aurora outside the column on wide screens. Single committed dark look. */
+:root{
+  --ink:#07081a;
+  --ink-2:#121436;
+  --text:#eef0ff;
+  --muted:#a4a9d4;
+  --line:rgba(190,200,255,.16);
+  --glass:rgba(24,27,70,.52);
+  --glass-strong:rgba(18,20,54,.78);
+  --accent:#6cf2ff;
+  --violet:#b48cff;
+  --gold:#ffd27a;
+  --hot:#ff5c8a;
+  --mint:#7dffc4;
+  --f-display:'Unbounded','Segoe UI',system-ui,sans-serif;
+  --f-body:'Manrope',system-ui,-apple-system,'Segoe UI',sans-serif;
+  color-scheme:dark;
+}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0;overflow:hidden}
+body{
+  background:
+    radial-gradient(60vw 50vh at 15% 20%, rgba(108,242,255,.10), transparent 70%),
+    radial-gradient(50vw 60vh at 85% 80%, rgba(180,140,255,.12), transparent 70%),
+    var(--ink);
+  color:var(--text);font-family:var(--f-body);font-size:15px;
+}
+.app{
+  position:relative;height:100%;width:min(100%,560px);margin:0 auto;overflow:hidden;
+  touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;
+  box-shadow:0 0 0 1px var(--line),0 30px 120px rgba(0,0,0,.6);
+  cursor:pointer;
+}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+
+/* HUD */
+.hud{position:absolute;inset:0;pointer-events:none;padding:calc(14px + env(safe-area-inset-top,0px)) 16px 0}
+.hud-row{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.chip{
+  display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:999px;
+  background:var(--glass);border:1px solid var(--line);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  font-weight:700;font-variant-numeric:tabular-nums;font-size:14px;
+}
+.chip .gem{color:var(--accent)}
+.icon-btn{
+  pointer-events:auto;width:40px;height:40px;border-radius:14px;display:grid;place-items:center;
+  background:var(--glass);border:1px solid var(--line);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+}
+.icon-btn svg{width:18px;height:18px}
+.score{
+  text-align:center;font-family:var(--f-display);font-weight:800;font-size:72px;line-height:1;margin-top:18px;
+  font-variant-numeric:tabular-nums;letter-spacing:-.02em;
+  text-shadow:0 0 24px rgba(108,242,255,.55),0 0 2px #fff;
+  transition:transform .12s ease;
+}
+.score.pop{transform:scale(1.18)}
+.combo{
+  margin:10px auto 0;width:max-content;font-family:var(--f-display);font-size:12px;letter-spacing:.14em;font-weight:700;
+  padding:6px 12px;border-radius:999px;color:var(--ink);background:linear-gradient(90deg,var(--accent),var(--violet));
+  box-shadow:0 0 22px rgba(180,140,255,.6);transition:opacity .2s, transform .2s;
+}
+.combo.off{opacity:0;transform:translateY(-6px)}
+.record-hint{text-align:center;margin-top:8px;color:var(--muted);font-size:12px;letter-spacing:.08em;text-transform:uppercase;font-weight:700}
+
+/* Screens */
+.screen{
+  position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:16px;
+  padding:calc(20px + env(safe-area-inset-top,0px)) 20px calc(20px + env(safe-area-inset-bottom,0px));
+  overflow-y:auto;
+}
+.screen>:first-child{margin-top:auto}.screen>:last-child{margin-bottom:auto}
+.screen.fade-in{animation:fadeIn .35s ease both}
+@keyframes fadeIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.logo span{display:block;font-size:.52em;letter-spacing:.2em;margin-top:.12em}
+.logo{font-family:var(--f-display);font-weight:800;font-size:clamp(50px,16vw,80px);letter-spacing:.06em;line-height:.9;text-align:center;
+  background:linear-gradient(180deg,#fff 10%,var(--accent) 55%,var(--violet));-webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 0 22px rgba(108,242,255,.45));margin:0}
+.tagline{margin:-6px 0 0;color:var(--muted);font-weight:600;letter-spacing:.04em;text-align:center}
+.glass{
+  background:var(--glass);border:1px solid var(--line);border-radius:24px;
+  backdrop-filter:blur(18px) saturate(140%);-webkit-backdrop-filter:blur(18px) saturate(140%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 20px 50px rgba(0,0,0,.35);
+}
+.stats-row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;width:min(100%,380px)}
+.stat{padding:12px 10px;text-align:center;border-radius:18px}
+.stat b{display:block;font-family:var(--f-display);font-size:22px;font-variant-numeric:tabular-nums}
+.stat span{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.1em;font-weight:700}
+.lvl{width:min(100%,380px);padding:12px 14px;border-radius:18px;display:flex;flex-direction:column;gap:8px}
+.lvl-top{display:flex;justify-content:space-between;font-weight:700;font-size:13px}
+.lvl-top span:last-child{color:var(--muted);font-variant-numeric:tabular-nums}
+.bar{height:8px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden}
+.bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--accent),var(--violet));box-shadow:0 0 12px rgba(108,242,255,.6);transition:width .9s cubic-bezier(.2,.8,.2,1)}
+.cta{
+  font-family:var(--f-display);font-weight:700;font-size:15px;letter-spacing:.12em;text-transform:uppercase;
+  padding:16px 26px;border-radius:999px;border:0;color:var(--ink);
+  background:linear-gradient(90deg,var(--accent),var(--violet));
+  box-shadow:0 0 0 1px rgba(255,255,255,.3) inset,0 10px 40px rgba(108,242,255,.35);
+}
+.pulse{animation:pulse 1.6s ease-in-out infinite}
+@keyframes pulse{50%{transform:scale(1.05);box-shadow:0 0 0 1px rgba(255,255,255,.3) inset,0 10px 60px rgba(180,140,255,.55)}}
+.hint{font-size:12px;color:var(--muted);margin-top:-8px}
+.missions{box-sizing:border-box;width:min(100%,380px);padding:14px 16px;display:flex;flex-direction:column;gap:12px}
+.missions h3{margin:0;font-family:var(--f-display);font-size:12px;letter-spacing:.14em;text-transform:uppercase;display:flex;justify-content:space-between;align-items:center}
+.missions h3 small{font-family:var(--f-body);letter-spacing:0;text-transform:none;color:var(--muted);font-weight:600;font-size:12px}
+.mission{display:grid;grid-template-columns:1fr auto;gap:6px 10px;align-items:center;font-size:13px;font-weight:600}
+.mission .bar{grid-column:1/-1;height:5px}
+.mission em{font-style:normal;color:var(--muted);font-variant-numeric:tabular-nums;font-size:12px}
+.mission.done{color:var(--mint)}
+.mission.done .bar i{background:var(--mint);box-shadow:0 0 10px rgba(125,255,196,.6)}
+.nav{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.ghost{
+  display:inline-flex;align-items:center;gap:8px;padding:11px 16px;border-radius:999px;font-weight:700;font-size:14px;
+  background:var(--glass);border:1px solid var(--line);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+}
+.ghost svg{width:16px;height:16px}
+
+/* Game over */
+.over-card{width:min(100%,380px);padding:22px 20px;display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center}
+.medal{
+  font-family:var(--f-display);font-size:11px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;
+  padding:6px 12px;border-radius:999px;border:1px solid currentColor;
+}
+.big{font-family:var(--f-display);font-weight:800;font-size:76px;line-height:1;font-variant-numeric:tabular-nums;text-shadow:0 0 30px rgba(108,242,255,.5)}
+.sub{color:var(--muted);font-weight:600;margin-top:-6px}
+.new-rec{color:var(--gold);font-family:var(--f-display);font-weight:700;letter-spacing:.1em;font-size:13px;text-transform:uppercase;animation:glow 1.2s ease-in-out infinite}
+@keyframes glow{50%{opacity:.6;text-shadow:0 0 18px rgba(255,210,122,.8)}}
+.over-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;width:100%}
+.over-grid div{padding:10px 6px;border-radius:14px;background:rgba(255,255,255,.05);border:1px solid var(--line)}
+.over-grid b{display:block;font-family:var(--f-display);font-size:18px;font-variant-numeric:tabular-nums}
+.over-grid span{font-size:11px;color:var(--muted);font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.over-xp{width:100%;display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:700}
+.over-xp .row{display:flex;justify-content:space-between}
+.over-xp .row span:last-child{color:var(--muted)}
+.lvl-up{color:var(--mint)}
+.btns{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+
+/* Sheets */
+.sheet{
+  position:absolute;inset:0;z-index:5;display:flex;flex-direction:column;
+  background:rgba(7,8,26,.72);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);
+  padding:calc(16px + env(safe-area-inset-top,0px)) 16px calc(16px + env(safe-area-inset-bottom,0px));
+  cursor:default;animation:fadeIn .3s ease both;
+}
+.sheet-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+.sheet-head h2{margin:0;font-family:var(--f-display);font-size:22px;letter-spacing:.02em}
+.sheet-body{overflow-y:auto;display:flex;flex-direction:column;gap:12px;padding-bottom:12px;min-height:0}
+.tiles{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.tile{padding:14px;border-radius:18px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.tile span{font-size:11px;color:var(--muted);font-weight:700;letter-spacing:.1em;text-transform:uppercase}
+.tile b{font-family:var(--f-display);font-size:24px;font-variant-numeric:tabular-nums}
+.tile small{color:var(--muted);font-size:12px}
+.panel{padding:16px;border-radius:20px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.panel h4{margin:0;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);display:flex;justify-content:space-between}
+.chart{width:100%;height:130px;display:block}
+.legend{display:flex;gap:14px;font-size:12px;color:var(--muted);flex-wrap:wrap}
+.legend i{display:inline-block;width:10px;height:3px;border-radius:2px;vertical-align:middle;margin-right:6px}
+.insight{display:flex;gap:10px;font-size:14px;line-height:1.45}
+.insight::before{content:"";flex:none;width:8px;height:8px;margin-top:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 10px var(--accent)}
+.stack{display:flex;height:12px;border-radius:99px;overflow:hidden;background:rgba(255,255,255,.06)}
+.stack i{display:block;height:100%}
+.dist{display:grid;grid-template-columns:auto 1fr auto;gap:8px 10px;align-items:center;font-size:13px;font-variant-numeric:tabular-nums}
+.dist .bar{height:8px}
+.dist em{font-style:normal;color:var(--muted)}
+.empty{padding:28px 18px;text-align:center;color:var(--muted);line-height:1.5}
+.empty b{display:block;color:var(--text);font-family:var(--f-display);margin-bottom:6px}
+.skins{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
+.skin{padding:16px 12px;border-radius:20px;display:flex;flex-direction:column;align-items:center;gap:10px;border:1px solid var(--line);background:var(--glass)}
+.skin.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent),0 0 30px rgba(108,242,255,.25)}
+.skin.locked .orb{filter:saturate(.3) brightness(.7)}
+.orb{width:56px;height:70px;display:block}
+.skin b{font-family:var(--f-display);font-size:14px}
+.skin small{color:var(--muted);font-weight:700;font-size:12px}
+.skin.shake{animation:shake .35s}
+.skin.rar{border-color:color-mix(in srgb,var(--rar) 55%,transparent);background:linear-gradient(180deg,color-mix(in srgb,var(--rar) 14%,transparent),var(--glass))}
+.skin.rar small{color:var(--rar)}
+.rar-tag{font-family:var(--f-display);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--rar);padding:3px 10px;border-radius:999px;border:1px solid var(--rar);box-shadow:0 0 18px color-mix(in srgb,var(--rar) 45%,transparent)}
+.box-count{color:var(--gold)!important;font-weight:800;margin-top:6px}
+.box-result{position:relative}
+.conf{position:absolute;left:50%;top:40%;width:7px;height:11px;border-radius:2px;pointer-events:none;animation:conf 1.2s cubic-bezier(.2,.7,.4,1) forwards}
+@keyframes conf{0%{transform:translate(0,0) rotate(0);opacity:1}100%{transform:translate(var(--x),calc(var(--y) + 220px)) rotate(var(--r));opacity:0}}
+@keyframes shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+.toast{
+  position:absolute;left:50%;top:calc(80px + env(safe-area-inset-top,0px));transform:translateX(-50%);z-index:9;
+  padding:10px 16px;border-radius:999px;font-weight:700;font-size:13px;white-space:nowrap;
+  background:var(--glass-strong);border:1px solid var(--line);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  animation:toast 2.6s ease both;pointer-events:none;
+}
+@keyframes toast{0%{opacity:0;transform:translate(-50%,-10px)}10%,85%{opacity:1;transform:translate(-50%,0)}100%{opacity:0;transform:translate(-50%,-6px)}}
+.pause-title{font-family:var(--f-display);font-size:30px;font-weight:800;margin:0}
+
+.power-chip{margin:8px auto 0;width:max-content;padding:6px 12px;border-radius:999px;font-weight:800;font-size:12px;letter-spacing:.06em;background:var(--glass);border:1px solid var(--line);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);font-variant-numeric:tabular-nums}
+.daily{box-sizing:border-box;width:min(100%,380px);display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:12px 16px;border-radius:18px;text-align:left;border:1px solid rgba(255,210,122,.4)}
+.daily-k{font-family:var(--f-display);font-size:13px;letter-spacing:.06em;color:var(--gold)}
+.daily-v{font-size:12px;color:var(--muted);font-weight:600}
+.box-btn{padding:12px 18px;border-radius:999px;border:1px solid rgba(255,210,122,.6);background:linear-gradient(90deg,rgba(255,210,122,.22),rgba(255,124,224,.22));font-weight:800;color:var(--gold);animation:glow 1.4s ease-in-out infinite}
+.offer-btn{position:relative;width:170px;height:170px;border-radius:50%;border:0;margin:14px 0;background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.3),transparent 60%),linear-gradient(135deg,var(--accent),var(--violet));color:var(--ink);display:grid;place-items:center;box-shadow:0 0 60px rgba(108,242,255,.4)}
+.offer-btn .ring{position:absolute;inset:-14px;width:calc(100% + 28px);height:calc(100% + 28px);transform:rotate(-90deg);overflow:visible}
+.ring-bg{fill:none;stroke:rgba(255,255,255,.12);stroke-width:5}
+.ring-fg{fill:none;stroke:var(--gold);stroke-width:5;stroke-linecap:round;stroke-dasharray:339.3;stroke-dashoffset:0}
+.ring-fg.run{animation:ring 5s linear forwards}
+@keyframes ring{to{stroke-dashoffset:339.3}}
+.offer-btn>span{display:flex;flex-direction:column;align-items:center;gap:2px;position:relative}
+.offer-btn b{font-family:var(--f-display);font-size:18px}
+.offer-btn small{font-weight:800;font-size:14px}
+.box-stage{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;text-align:center;min-height:0}
+.chest{position:relative;width:140px;height:120px}
+.chest .base{position:absolute;left:0;right:0;bottom:0;height:78px;border-radius:16px;background:linear-gradient(180deg,#8f7cff,#4b2f9e);border:2px solid rgba(255,210,122,.8);box-shadow:0 0 40px rgba(180,140,255,.5);transition:box-shadow .4s}
+.chest .base::after{content:"";position:absolute;left:50%;top:10px;width:22px;height:28px;margin-left:-11px;border-radius:6px;background:var(--gold)}
+.chest .lid{position:absolute;left:-6px;right:-6px;top:6px;height:42px;border-radius:20px 20px 8px 8px;background:linear-gradient(180deg,#b48cff,#7a5cff);border:2px solid rgba(255,210,122,.8);transition:transform .5s cubic-bezier(.2,1.6,.4,1);transform-origin:10% 100%;z-index:1}
+.chest.shaking{animation:chestShake .15s linear infinite}
+@keyframes chestShake{25%{transform:rotate(-4deg)}75%{transform:rotate(4deg)}}
+.chest.open .lid{transform:translateY(-26px) rotate(-28deg)}
+.chest.open .base{box-shadow:0 -20px 90px rgba(255,210,122,.85)}
+.box-result{min-height:120px;display:flex;flex-direction:column;align-items:center;gap:6px}
+.box-result .orb{width:72px;height:90px}
+.box-result b{font-family:var(--f-display);font-size:18px}
+.box-result small{color:var(--muted)}
+.big-gem{font-family:var(--f-display);font-weight:800;font-size:48px;color:var(--accent);text-shadow:0 0 24px rgba(108,242,255,.6)}
+.share-body{align-items:center}
+#shareImg{width:min(100%,340px);border-radius:20px;box-shadow:0 20px 60px rgba(0,0,0,.5);-webkit-user-select:auto;user-select:auto;-webkit-touch-callout:default}
+
+.tip{position:absolute;left:50%;top:60%;transform:translateX(-50%);padding:10px 16px;border-radius:999px;background:var(--glass-strong);border:1px solid var(--line);font-weight:700;font-size:14px;white-space:nowrap;box-shadow:0 0 30px rgba(108,242,255,.25)}
+.ach{display:grid;grid-template-columns:44px 1fr auto;gap:12px;align-items:center;padding:12px 14px;border-radius:18px}
+.ach-ic{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:rgba(255,255,255,.06);font-weight:800;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.ach.ok .ach-ic{background:linear-gradient(135deg,var(--mint),var(--accent));color:var(--ink);font-size:18px}
+.ach-tx{display:flex;flex-direction:column;gap:4px;min-width:0}
+.ach-tx span{font-size:12px;color:var(--muted)}
+.ach-tx .bar{height:5px}
+.ach em{font-style:normal;font-weight:800;color:var(--accent);font-size:13px;white-space:nowrap}
+.gift-days{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;width:min(100%,420px)}
+.gday{padding:8px 2px;border-radius:12px;text-align:center;background:rgba(255,255,255,.05);border:1px solid var(--line);display:flex;flex-direction:column;gap:2px}
+.gday span{font-size:10px;color:var(--muted);font-weight:700}
+.gday b{font-size:12px;font-variant-numeric:tabular-nums}
+.gday.got{opacity:.45}
+.gday.now{border-color:var(--gold);box-shadow:0 0 18px rgba(255,210,122,.4);background:rgba(255,210,122,.12)}
+.lang-opt{display:flex;justify-content:space-between;align-items:center;width:100%;padding:16px 18px;border-radius:18px;font-size:16px;text-align:left}
+.lang-opt small{color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.1em;font-size:11px}
+.lang-opt.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent),0 0 24px rgba(108,242,255,.25)}
+
+.screen.menu{justify-content:space-between;gap:10px}
+.screen.menu>*{margin:0!important}
+.topbar{width:100%;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.tb-group{display:flex;gap:8px;align-items:center}
+.lv-chip{gap:8px}
+.bar.mini{display:inline-block;width:46px;height:5px}
+.gift-btn{color:var(--gold);border-color:rgba(255,210,122,.6);animation:glow 1.4s ease-in-out infinite}
+.hero{display:flex;flex-direction:column;align-items:center;gap:10px;margin-top:4vh!important}
+.best-line{font-size:13px;color:var(--muted);font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+.best-line b{color:var(--text);font-family:var(--f-display);font-size:16px;margin-left:4px;font-variant-numeric:tabular-nums}
+.char-space{flex:1;min-height:150px;width:100%}
+.play-area{display:flex;flex-direction:column;align-items:center;gap:14px}
+.play-area .cta{font-size:17px;padding:20px 40px}
+.dock{display:flex;justify-content:space-around;gap:4px;width:min(100%,420px);padding:8px;border-radius:24px;background:var(--glass);border:1px solid var(--line);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+.dock-btn{position:relative;flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 4px;border:0;background:none;border-radius:16px;font-size:11px;font-weight:700;color:var(--muted)}
+.dock-btn svg{width:22px;height:22px;color:var(--text)}
+.dock-btn:hover,.dock-btn:focus-visible{background:rgba(255,255,255,.06)}
+.badge{position:absolute;top:2px;right:calc(50% - 22px);min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--hot);color:#fff;font-style:normal;font-size:11px;font-weight:800;display:grid;place-items:center}
+.terms-body{gap:14px;line-height:1.55;font-size:14px}
+.terms-body h3{margin:6px 0 0;font-family:var(--f-display);font-size:14px;letter-spacing:.02em}
+.terms-body p{margin:0;color:var(--muted)}
+.terms-body .upd{font-size:12px}
+.sheet.gate{z-index:20;justify-content:center;align-items:center;background:rgba(7,8,26,.86)}
+.gate-card{width:min(100%,400px);max-height:100%;overflow-y:auto;padding:22px 20px;border-radius:24px;display:flex;flex-direction:column;gap:14px;box-sizing:border-box}
+.gate-card h2{margin:0;font-family:var(--f-display);font-size:22px}
+.gate-text{margin:0;font-size:14px;line-height:1.55;color:var(--muted)}
+.gate-langs{display:flex;flex-wrap:wrap;gap:6px}
+.gate-langs button{padding:6px 10px;border-radius:999px;font-size:12px;font-weight:800;text-transform:uppercase;border:1px solid var(--line);background:transparent;color:var(--muted)}
+.gate-langs button.sel{color:var(--text,#fff);border-color:var(--accent)}
+.dev-line{margin:6px 0 0;text-align:center;font-size:12px;color:var(--muted)}.dev-line a,.terms-body a{color:var(--accent)}
+.link-btn{align-self:flex-start;background:none;border:0;padding:0;color:var(--accent);font-weight:700;font-size:14px;text-decoration:underline;cursor:pointer}
+.set-row{width:100%;justify-content:flex-start;padding:16px 18px;border-radius:18px;font-size:15px}
+@media (prefers-reduced-motion:reduce){.pulse,.new-rec{animation:none}.screen.fade-in,.sheet{animation:none}}
+</style>
+
+<div class="app" id="app">
+  <canvas id="game" aria-label="Speelveld"></canvas>
+
+  <div class="hud" id="hud" hidden>
+    <div class="hud-row">
+      <span class="chip"><span class="gem">✦</span><span id="hudShards">0</span></span>
+      <span class="chip" id="hudMode" hidden style="color:var(--gold)" data-i18n="challenge"></span>
+      <button class="icon-btn" id="pauseBtn" data-i18n-aria="pause" aria-label="Pause">
+        <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1.5"/><rect x="14" y="5" width="4" height="14" rx="1.5"/></svg>
+      </button>
+    </div>
+    <div class="score" id="hudScore">0</div>
+    <div class="combo off" id="hudCombo">PERFECT ×2</div>
+    <div class="record-hint" id="hudRec"></div>
+    <div class="power-chip" id="hudPower" hidden></div>
+    <div class="tip" id="hudTip" hidden></div>
+  </div>
+
+  <section class="screen menu fade-in" id="menu">
+    <div class="topbar">
+      <div class="tb-group">
+        <span class="chip"><span class="gem">✦</span><span id="mBank">0</span></span>
+        <span class="chip lv-chip"><span id="mLvl">Level 1</span><span class="bar mini"><i id="mXpBar" style="width:0%"></i></span><span id="mXp" hidden></span></span>
+      </div>
+      <div class="tb-group">
+        <button class="icon-btn gift-btn" id="menuBox" hidden data-i18n-aria="boxOpen" aria-label="Open mystery box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="9" width="18" height="12" rx="2"/><path d="M3 13h18M12 9v12M12 9c-2-4-6-4-6-1.5S9 9 12 9zm0 0c2-4 6-4 6-1.5S15 9 12 9z"/></svg></button>
+        <button class="icon-btn" id="achBtn" data-i18n-aria="ach" aria-label="Achievements"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4h8v5a4 4 0 0 1-8 0V4zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8 20h8"/></svg></button>
+        <button class="icon-btn" id="setBtn" data-i18n-aria="settings" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+      </div>
+    </div>
+    <div class="hero"><h1 class="logo">GLOW<span>DRIFT</span></h1><div class="best-line"><span data-i18n="best"></span> <b id="mBest">0</b><span id="mStreak" hidden></span></div></div>
+    <div class="char-space" id="charSpace"></div>
+    <div class="play-area"><button class="cta pulse" id="playBtn" data-i18n="play"></button><div class="hint" data-i18n="controls"></div></div>
+    <nav class="dock">
+      <button class="dock-btn" id="todayBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span data-i18n="today"></span><em class="badge" id="todayBadge" hidden></em></button>
+      <button class="dock-btn" id="charBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20v-9a7 7 0 0 1 14 0v9l-2.3-1.8L14.3 20 12 18.2 9.7 20l-2.4-1.8z"/><circle cx="9.5" cy="11" r="1" fill="currentColor"/><circle cx="14.5" cy="11" r="1" fill="currentColor"/></svg><span data-i18n="char"></span></button>
+      <button class="dock-btn" id="skinBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg><span data-i18n="skins"></span></button>
+      <button class="dock-btn" id="insBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span data-i18n="insights"></span></button>
+    </nav>
+  </section>
+
+  <section class="screen" id="over" hidden>
+    <div class="over-card glass" id="overCard"></div>
+    <button class="box-btn" id="overBox" hidden>Mysteriekistje openen</button>
+    <div class="btns">
+      <button class="cta" id="againBtn" data-i18n="again"></button>
+      <button class="ghost" id="shareBtn" data-i18n="share"></button>
+      <button class="ghost" id="overIns" data-i18n="insights"></button>
+      <button class="ghost" id="overMenu" data-i18n="menu"></button>
+    </div>
+    <div class="hint" data-i18n="retryHint"></div>
+  </section>
+
+  <section class="screen" id="offer" hidden>
+    <p class="pause-title" data-i18n="offerTitle"></p>
+    <div class="sub" id="offerSub"></div>
+    <button class="offer-btn" id="contBtn"><svg class="ring" viewBox="0 0 120 120"><circle cx="60" cy="60" r="54" class="ring-bg"/><circle cx="60" cy="60" r="54" class="ring-fg" id="offerRing"/></svg><span><b data-i18n="cont"></b><small>✦ <span id="offerCost">30</span></small></span></button>
+    <button class="ghost" id="noContBtn" data-i18n="noCont"></button>
+    <div class="hint" data-i18n="offerHint"></div>
+  </section>
+
+  <section class="screen" id="paused" hidden>
+    <p class="pause-title" data-i18n="paused"></p>
+    <button class="cta" id="resumeBtn" data-i18n="resume"></button>
+    <button class="ghost" id="quitBtn" data-i18n="quit"></button>
+  </section>
+
+  <section class="sheet" id="insSheet" hidden>
+    <div class="sheet-head"><h2 data-i18n="insights"></h2><button class="icon-btn" data-close data-i18n-aria="close" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="sheet-body" id="insBody"></div>
+  </section>
+
+  <section class="sheet" id="boxSheet" hidden>
+    <div class="sheet-head"><h2 data-i18n="boxTitle"></h2><button class="icon-btn" data-close data-i18n-aria="close" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="box-stage"><div class="chest" id="chest"><div class="lid"></div><div class="base"></div></div><div class="box-result" id="boxResult"></div><button class="cta" id="openBoxBtn">Open</button></div>
+  </section>
+
+  <section class="sheet" id="shareSheet" hidden>
+    <div class="sheet-head"><h2 data-i18n="shareTitle"></h2><button class="icon-btn" data-close data-i18n-aria="close" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="sheet-body share-body"><img id="shareImg" data-i18n-alt="cardAlt" alt=""><div class="hint" style="margin:0;text-align:center" data-i18n="shareHint"></div><div class="btns"><button class="cta" id="nativeShare" data-i18n="nativeShare"></button><button class="ghost" id="copyText" data-i18n="copy"></button></div></div>
+  </section>
+
+  <section class="sheet" id="achSheet" hidden>
+    <div class="sheet-head"><h2 data-i18n="achTitle"></h2><span class="chip" id="achCount">0 / 0</span><button class="icon-btn" data-close data-i18n-aria="close" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="sheet-body" id="achList"></div>
+  </section>
+
+  <section class="sheet" id="giftSheet" hidden>
+    <div class="sheet-head"><h2 data-i18n="giftTitle"></h2><button class="icon-btn" data-close data-i18n-aria="close" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="box-stage"><div class="gift-days" id="giftDays"></div><div class="big-gem" id="giftAmt">+10 ✦</div><div class="sub" id="giftSub"></div><button class="cta" id="giftBtn" data-i18n="claim"></button></div>
+  </section>
+
+  <section class="sheet" id="charSheet" hidden>
+    <div class="sheet-head"><h2 data-i18n="charsTitle"></h2><button class="icon-btn" data-close data-i18n-aria="close" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="sheet-body"><div class="hint" style="margin:0" data-i18n="charHint"></div><div class="skins" id="charGrid"></div></div>
+  </section>
+
+  <section class="sheet" id="langSheet" hidden>
+    <div class="sheet-head"><h2 data-i18n="langTitle"></h2><button class="icon-btn" data-close data-i18n-aria="close" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="sheet-body" id="langList"></div>
+  </section>
+
+  <section class="sheet" id="todaySheet" hidden>
+    <div class="sheet-head"><h2 data-i18n="today"></h2><button class="icon-btn" data-close data-i18n-aria="close" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="sheet-body">
+      <button class="daily glass" id="chalBtn"><span class="daily-k" data-i18n="dTitle"></span><span class="daily-v" id="chalInfo"></span></button>
+      <div class="missions glass" id="mMissions"></div>
+    </div>
+  </section>
+
+  <section class="sheet" id="setSheet" hidden>
+    <div class="sheet-head"><h2 data-i18n="settings"></h2><button class="icon-btn" data-close data-i18n-aria="close" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="sheet-body"><button class="ghost set-row" id="soundBtn" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path id="soundWave" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg><span id="soundLbl"></span></button><button class="ghost set-row" id="langBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg><span id="langLbl">English</span></button><button class="ghost set-row" id="installBtn" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg><span data-i18n="installApp"></span></button><button class="ghost set-row" id="termsBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg><span data-i18n="tLegal"></span></button><p class="dev-line">© 2026 Atomorph Labs · <a href="mailto:atomorphlabs@gmail.com">atomorphlabs@gmail.com</a></p></div>
+  </section>
+
+  <section class="sheet" id="termsSheet" hidden style="z-index:25">
+    <div class="sheet-head"><h2 data-i18n="tTitle"></h2><button class="icon-btn" data-close data-i18n-aria="close" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="sheet-body terms-body" id="termsBody"></div>
+  </section>
+
+  <section class="sheet gate" id="termsGate" hidden role="dialog" aria-modal="true" aria-labelledby="gateTitle">
+    <div class="gate-card glass"><div class="gate-langs" id="gateLangs"></div><h2 id="gateTitle" data-i18n="tGate"></h2><p class="gate-text" id="gateText"></p><button class="link-btn" id="gateFull" data-i18n="tReadFull"></button><button class="cta" id="gateOk" data-i18n="tAgree"></button><p class="dev-line">© 2026 Atomorph Labs · <a href="mailto:atomorphlabs@gmail.com">atomorphlabs@gmail.com</a></p></div>
+  </section>
+
+  <section class="sheet" id="skinSheet" hidden>
+    <div class="sheet-head"><h2 data-i18n="skins"></h2><span class="chip"><span class="gem">✦</span><span id="skinBank">0</span></span><button class="icon-btn" data-close data-i18n-aria="close" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="sheet-body"><div class="skins" id="skinGrid"></div></div>
+  </section>
+</div>
+
+<script>
+(()=>{
+'use strict';
+const LANGS=[['en','English'],['nl','Nederlands'],['fr','Français'],['de','Deutsch'],['es','Español'],['pt','Português']];
+const SKIN_IDS=['lumen','ember','orchid','mint','solar','void','aurora','stardust','kers','lavendel','citroen','zee','feest','bos','poes','duivel','engel','heks','robo','meneer','ster','zuurstok','diepzee','vuurvlieg','nachtuil','roos','koning','kosmos','neon','bunny','vlok','kauwgom','mango','dj','ninja','piraat','ijs','lava','prisma','melkweg','spookkoning','eclips'];
+const CHAR_IDS=['spook','glimmer','kwal','uil','bij','vis','slijm','draak','pingu','feniks','ufo'];
+const ACH_IDS=['first','s10','s25','s50','s100','combo5','near20','smash','runs50','streak3','streak7','skins5','skins15','daily5','box3','lvl10'];
+function pack(o,skins,chars,ach){skins.split('|').forEach((v,i)=>o['skin_'+SKIN_IDS[i]]=v);chars.split('|').forEach((v,i)=>o['char_'+CHAR_IDS[i]]=v);ach.split('|').forEach((v,i)=>{const[n,d]=v.split('~');o['ach_'+ACH_IDS[i]+'_n']=n;o['ach_'+ACH_IDS[i]+'_d']=d});return o}
+const I18N={
+en:pack({
+tagline:"One tap. Drift through the light. How far can you go?",best:"Best",streak:"Day streak",gems:"Crystals",level:"Level {n}",play:"Tap to fly",controls:"Tap, click or press space to float",
+boxOpen:"Open mystery box",boxOpenN:"Open mystery box ({n})",dTitle:"Daily challenge",dSub:"Same course for everyone, new every day",dBest:"Your best today: {b} · {n} tries",dBest1:"Your best today: {b} · 1 try",
+insights:"Insights",char:"Character",skins:"Skins",ach:"Achievements",soundOn:"Sound on",soundOff:"Sound off",again:"Play again",share:"Share",menu:"Menu",retryHint:"Or tap anywhere to restart right away",
+offerTitle:"So close!",offerSub:"You had {n} points. You can continue once per run.",cont:"Continue",noCont:"No, show my score",offerHint:"Tap anywhere else to restart right away",
+paused:"Paused",resume:"Resume",quit:"Quit",boxTitle:"Mystery box",shareTitle:"Share your score",achTitle:"Achievements",giftTitle:"Daily reward",charsTitle:"Characters",langTitle:"Language",
+open:"Open",openN:"Open ({n})",shareHint:"Press and hold the card, or right-click it, to save it.",nativeShare:"Share",copy:"Copy text",cardAlt:"Score card of your run",claim:"Claim",
+charHint:"Every character plays the same. Your skins colour every character.",close:"Close",pause:"Pause",challenge:"Challenge",
+mTitle:"Today's missions",mReward:"+25 ✦ per mission",done:"Done",m_score:"Score {n} points in one run",m_shards:"Collect {n} crystals",m_perfect:"{n} perfect passes",m_runs:"Play {n} runs",m_combo:"Perfect streak of {n}",m_near:"Skim past a gate {n}×",
+medal_10:"Quartz",medal_25:"Sapphire",medal_50:"Ruby",medal_100:"Diamond",zone_0:"Moonmist",zone_25:"Crystal Cave",zone_50:"Pink Nebula",zone_75:"Golden Star Sea",zone_100:"Cosmos",
+pw_magnet:"Magnet",pw_phase:"Ghost mode",pw_invinc:"Invincible",
+tipTap:"Tap to float up",tipAim:"Aim for the middle for PERFECT ✦",fAgain:"Here we go again!",fSmash:"SMASH!",fShieldBroken:"Shield broken",fShield:"Shield!",fMagnet:"Magnet!",fInvinc:"INVINCIBLE!",fPhase:"Ghost mode!",fNear:"Close call! +1",fNewRec:"NEW RECORD",fNewDaily:"NEW DAILY BEST",fZone:"ZONE · {z}",
+tMission:"Mission complete: {m} · +25 ✦",tBoxEarned:"You earned a mystery box!",tLevel:"Level {n} reached · +{g} ✦",tNewChar:"New character unlocked: {c}",tAch:"Achievement: {a} · +{r} ✦",
+hudToRec:"{n} to beat your record",hudNewRec:"New record",oMedal:"{m} medal",oToMedal:"{n} to go for {m}",oNewRec:"New record!",oNewDaily:"New daily best!",oFirstRec:"First record set",oFirstDaily:"First daily best set",
+oToGo:"{label} {v} · {n} points to go",oToGo1:"{label} {v} · 1 point to go",recBest:"Best",recDaily:"Daily best",perfect:"Perfect",bestStreak:"Best streak",levelUp:"Level up! Now level {n}",
+bWhat:"What's inside?",bNone:"No boxes",bMaybe:"Crystals, or maybe a rare skin",bEvery5:"You get a new box every 5 runs",bRare:"Rare skin: {s}",bPick:"Pick it under Skins",bHave:"You now have {n} ✦",bAnother:"Open another ({n})",bDone:"Done",
+shareText:"I scored {n} points in Glowdrift. Can you beat me?",shareTextD:"I scored {n} points in the Glowdrift daily challenge of {d}. Can you beat me?",cardDaily:"Daily challenge · {d}",cardWith:"With {c}",cardPoints:"Points",beatMe:"Can you beat me?",
+iEmptyT:"No runs yet",iEmpty:"Play your first run. After that you'll see your best score, your average, your trend, where you usually crash and the hour you play best.",
+iAvg:"Average",iLast20:"last 20 runs",iTime:"Play time",iLongest:"longest: {n}",iPassPct:"{n}% of passes",iEarned:"earned in total",runs:"Runs",iLastN:"Last {n} runs",iBestN:"Best {n}",iAvgN:"Average {n}",
+iStand:"What stands out",iCrash:"Where you crash",iCrashes:"{n} crashes",iTop:"Top pillar {n}",iBottom:"Bottom pillar {n}",iGround:"Ground {n}",iSpread:"Score spread",iRuns:"{n} runs",
+trUp:"Your last 5 runs score {n}% higher on average than the 5 before. You're on the rise.",trDown:"Your last 5 runs score {n}% lower than the 5 before. A short break often helps you find your rhythm again.",trWait:"After 10 runs you'll see your trend here. {n} to go.",
+cTop:"{n}% of your crashes are into the top pillar. Tap a bit later and let your character sink a little more.",cBottom:"{n}% of your crashes are into the bottom pillar. Tap just a little earlier before you reach the gap.",cGround:"{n}% of your crashes end on the ground. Keep a calm, steady tapping rhythm.",
+hour:"You play best around {h}:00, averaging {a} points per run.",o10Low:"{n}% of your runs reach 10 points or more. Aim for the middle of each gap: that gives perfect passes and extra crystals.",o10Good:"{n}% of your runs reach 10 points or more. Nicely consistent.",
+sSel:"Selected",sPick:"Select",sBox:"From mystery box",sLvl:"Level {n} · ✦ {c}",cFrom:"From level {n}",
+tCharLocked:"{c} unlocks at level {n}",tBoxOnly:"This skin only comes from a mystery box",tSkinLvl:"Reach level {n} to buy {s}",tUnlocked:"{s} unlocked",tNeed:"You need {n} more ✦ for {s}",
+tShareFail:"Sharing doesn't work here. Save the card or copy the text.",tCopied:"Text copied",tCopyFail:"Copying doesn't work here",
+gDay:"Day {n}",gSub:"Day {n} in a row. Come back tomorrow for {g} ✦.",gWeek:"A full week! Tomorrow the streak starts over."
+},"Mist|Pumpkin|Lilac|Mint|Moonlight|Shade|Aurora|Stardust|Cherry|Lavender|Lemon|Seafoam|Party|Forest Spirit|Ghost Cat|Little Devil|Little Angel|Little Witch|Robo|Mister|Starlet|Candy Cane|Deep Sea|Firefly|Night Owl|Rose Petal|King|Cosmos",
+"Ghostie|Glimmer|Jelly|Owlet|Bumble|Flying Fish|Slimey|Dragonling|Jet Penguin|Phoenix|UFO Pilot",
+"First flight~Play your first run|Quartz~Score 10 points in one run|Sapphire~Score 25 points in one run|Ruby~Score 50 points in one run|Diamond~Score 100 points in one run|Sharpshooter~Get a perfect streak of 5|Daredevil~Skim past a gate 20 times|Unstoppable~Smash 5 gates in one run|Stayer~Play 50 runs|Loyal spirit~Play 3 days in a row|Spooky week~Play 7 days in a row|Collector~Own 5 skins|Wardrobe~Own 15 skins|Day tripper~Play 5 daily challenges|Treasure hunter~Open 3 mystery boxes|Seasoned flyer~Reach level 10"),
+nl:pack({
+tagline:"Eén tik. Zweef door het licht. Hoe ver kom jij?",best:"Record",streak:"Dagreeks",gems:"Kristallen",level:"Level {n}",play:"Tik om te vliegen",controls:"Tik, klik of druk op spatie om te zweven",
+boxOpen:"Mysteriekistje openen",boxOpenN:"Mysteriekistje openen ({n})",dTitle:"Dagelijkse uitdaging",dSub:"Zelfde baan voor iedereen, elke dag nieuw",dBest:"Jouw beste vandaag: {b} · {n} pogingen",dBest1:"Jouw beste vandaag: {b} · 1 poging",
+insights:"Insights",char:"Karakter",skins:"Skins",ach:"Prestaties",soundOn:"Geluid aan",soundOff:"Geluid uit",again:"Opnieuw",share:"Deel",menu:"Menu",retryHint:"Of tik ergens om meteen opnieuw te starten",
+offerTitle:"Bijna!",offerSub:"Je had {n} punten. Eén keer per run mag je verder.",cont:"Ga verder",noCont:"Nee, toon mijn score",offerHint:"Tik ergens anders om meteen opnieuw te beginnen",
+paused:"Gepauzeerd",resume:"Verder",quit:"Stoppen",boxTitle:"Mysteriekistje",shareTitle:"Deel je score",achTitle:"Prestaties",giftTitle:"Dagbeloning",charsTitle:"Karakters",langTitle:"Taal",
+open:"Open",openN:"Open ({n})",shareHint:"Houd de kaart ingedrukt of klik met rechts om hem op te slaan.",nativeShare:"Delen",copy:"Kopieer tekst",cardAlt:"Scorekaart van je run",claim:"Ophalen",
+charHint:"Elk karakter speelt hetzelfde. Je skins kleuren elk karakter.",close:"Sluiten",pause:"Pauzeer",challenge:"Uitdaging",
+mTitle:"Missies van vandaag",mReward:"+25 ✦ per missie",done:"Voltooid",m_score:"Haal {n} punten in één run",m_shards:"Verzamel {n} kristallen",m_perfect:"{n} perfecte passages",m_runs:"Speel {n} runs",m_combo:"Perfect-reeks van {n}",m_near:"{n}× rakelings langs een poort",
+medal_10:"Kwarts",medal_25:"Saffier",medal_50:"Robijn",medal_100:"Diamant",zone_0:"Maanmist",zone_25:"Kristalgrot",zone_50:"Roze nevel",zone_75:"Gouden sterrenzee",zone_100:"Kosmos",
+pw_magnet:"Magneet",pw_phase:"Spookmodus",pw_invinc:"Onkwetsbaar",
+tipTap:"Tik om omhoog te zweven",tipAim:"Mik op het midden voor PERFECT ✦",fAgain:"Daar gaan we weer!",fSmash:"KRAK!",fShieldBroken:"Schild gebroken",fShield:"Schild!",fMagnet:"Magneet!",fInvinc:"ONKWETSBAAR!",fPhase:"Spookmodus!",fNear:"Rakelings! +1",fNewRec:"NIEUW RECORD",fNewDaily:"NIEUW DAGRECORD",fZone:"ZONE · {z}",
+tMission:"Missie voltooid: {m} · +25 ✦",tBoxEarned:"Je hebt een mysteriekistje verdiend!",tLevel:"Level {n} bereikt · +{g} ✦",tNewChar:"Nieuw karakter vrijgespeeld: {c}",tAch:"Prestatie: {a} · +{r} ✦",
+hudToRec:"Nog {n} tot je record",hudNewRec:"Nieuw record",oMedal:"{m}-medaille",oToMedal:"Nog {n} tot {m}",oNewRec:"Nieuw record!",oNewDaily:"Nieuw dagrecord!",oFirstRec:"Eerste record gezet",oFirstDaily:"Eerste dagrecord gezet",
+oToGo:"{label} {v} · nog {n} punten te gaan",oToGo1:"{label} {v} · nog 1 punt te gaan",recBest:"Record",recDaily:"Dagrecord",perfect:"Perfect",bestStreak:"Beste reeks",levelUp:"Level up! Nu level {n}",
+bWhat:"Wat zit erin?",bNone:"Geen kistjes",bMaybe:"Kristallen of misschien een zeldzame skin",bEvery5:"Elke 5 runs krijg je een nieuw kistje",bRare:"Zeldzame skin: {s}",bPick:"Kies hem bij Skins",bHave:"Je hebt nu {n} ✦",bAnother:"Nog een openen ({n})",bDone:"Klaar",
+shareText:"Ik haalde {n} punten in Glowdrift. Kun jij me verslaan?",shareTextD:"Ik haalde {n} punten in de dagelijkse uitdaging van Glowdrift ({d}). Kun jij me verslaan?",cardDaily:"Dagelijkse uitdaging · {d}",cardWith:"Met {c}",cardPoints:"Punten",beatMe:"Kun jij me verslaan?",
+iEmptyT:"Nog geen runs",iEmpty:"Speel je eerste run. Hier zie je daarna je record, je gemiddelde, je trend, waar je meestal crasht en op welk uur je het best speelt.",
+iAvg:"Gemiddeld",iLast20:"laatste 20 runs",iTime:"Speeltijd",iLongest:"langste: {n}",iPassPct:"{n}% van passages",iEarned:"totaal verdiend",runs:"Runs",iLastN:"Laatste {n} runs",iBestN:"Record {n}",iAvgN:"Gemiddeld {n}",
+iStand:"Wat valt op",iCrash:"Waar je crasht",iCrashes:"{n} crashes",iTop:"Bovenste pilaar {n}",iBottom:"Onderste pilaar {n}",iGround:"Bodem {n}",iSpread:"Scoreverdeling",iRuns:"{n} runs",
+trUp:"Je laatste 5 runs scoren gemiddeld {n}% hoger dan de 5 daarvoor. Je zit in een stijgende lijn.",trDown:"Je laatste 5 runs scoren {n}% lager dan de 5 daarvoor. Een korte pauze helpt vaak om je ritme terug te vinden.",trWait:"Na 10 runs zie je hier je trend. Nog {n} te gaan.",
+cTop:"{n}% van je crashes is tegen de bovenste pilaar. Tik iets later en laat je karakter wat meer zakken.",cBottom:"{n}% van je crashes is tegen de onderste pilaar. Tik net iets eerder voor je de opening bereikt.",cGround:"{n}% van je crashes eindigt op de bodem. Houd een rustig, gelijkmatig tikritme aan.",
+hour:"Je speelt het best rond {h}:00, met gemiddeld {a} punten per run.",o10Low:"{n}% van je runs haalt 10 punten of meer. Mik op het midden van elke opening: dat geeft perfecte passages en extra kristallen.",o10Good:"{n}% van je runs haalt 10 punten of meer. Mooi consistent.",
+sSel:"Gekozen",sPick:"Kies",sBox:"Uit mysteriekistje",sLvl:"Level {n} · ✦ {c}",cFrom:"Vanaf level {n}",
+tCharLocked:"{c} speel je vrij op level {n}",tBoxOnly:"Deze skin zit alleen in een mysteriekistje",tSkinLvl:"Bereik level {n} om {s} te kopen",tUnlocked:"{s} ontgrendeld",tNeed:"Nog {n} ✦ nodig voor {s}",
+tShareFail:"Delen lukt hier niet. Sla de kaart op of kopieer de tekst.",tCopied:"Tekst gekopieerd",tCopyFail:"Kopiëren lukt hier niet",
+gDay:"Dag {n}",gSub:"Dag {n} op rij. Kom morgen terug voor {g} ✦.",gWeek:"Een volle week! Morgen begint de reeks opnieuw."
+},"Nevel|Pompoen|Lila|Munt|Maanlicht|Schim|Aurora|Sterrenstof|Kers|Lavendel|Citroen|Zeeschuim|Feestje|Bosgeest|Spookpoes|Duiveltje|Engeltje|Heksje|Robo|Meneer|Sterretje|Zuurstok|Diepzee|Vuurvlieg|Nachtuil|Rozenblad|Koning|Kosmos",
+"Spookje|Glimmer|Kwalletje|Uiltje|Bijtje|Vliegvis|Slijmpje|Draakje|Jetpinguïn|Feniks|Ufopiloot",
+"Eerste vlucht~Speel je eerste run|Kwarts~Haal 10 punten in één run|Saffier~Haal 25 punten in één run|Robijn~Haal 50 punten in één run|Diamant~Haal 100 punten in één run|Scherpschutter~Haal een perfect-reeks van 5|Durfal~Scheer 20× rakelings langs een poort|Onstuitbaar~Breek 5 poorten in één run|Volhouder~Speel 50 runs|Trouwe geest~Speel 3 dagen op rij|Spookweek~Speel 7 dagen op rij|Verzamelaar~Bezit 5 skins|Garderobe~Bezit 15 skins|Dagjesmens~Speel 5 dagelijkse uitdagingen|Schatzoeker~Open 3 mysteriekistjes|Ervaren vlieger~Bereik level 10"),
+fr:pack({
+tagline:"Un seul tap. Flotte dans la lumière. Jusqu’où iras-tu ?",best:"Record",streak:"Série",gems:"Cristaux",level:"Niveau {n}",play:"Touche pour voler",controls:"Touche, clique ou appuie sur espace pour flotter",
+boxOpen:"Ouvrir le coffre mystère",boxOpenN:"Ouvrir le coffre mystère ({n})",dTitle:"Défi du jour",dSub:"Le même parcours pour tous, nouveau chaque jour",dBest:"Ton record du jour : {b} · {n} essais",dBest1:"Ton record du jour : {b} · 1 essai",
+insights:"Statistiques",char:"Personnage",skins:"Skins",ach:"Succès",soundOn:"Son activé",soundOff:"Son coupé",again:"Rejouer",share:"Partager",menu:"Menu",retryHint:"Ou touche n’importe où pour recommencer tout de suite",
+offerTitle:"Presque !",offerSub:"Tu avais {n} points. Tu peux continuer une fois par partie.",cont:"Continuer",noCont:"Non, voir mon score",offerHint:"Touche ailleurs pour recommencer tout de suite",
+paused:"En pause",resume:"Reprendre",quit:"Quitter",boxTitle:"Coffre mystère",shareTitle:"Partage ton score",achTitle:"Succès",giftTitle:"Récompense du jour",charsTitle:"Personnages",langTitle:"Langue",
+open:"Ouvrir",openN:"Ouvrir ({n})",shareHint:"Appuie longuement sur la carte ou fais un clic droit pour l’enregistrer.",nativeShare:"Partager",copy:"Copier le texte",cardAlt:"Carte de score de ta partie",claim:"Récupérer",
+charHint:"Tous les personnages jouent pareil. Tes skins colorent chaque personnage.",close:"Fermer",pause:"Pause",challenge:"Défi",
+mTitle:"Missions du jour",mReward:"+25 ✦ par mission",done:"Terminé",m_score:"Marque {n} points en une partie",m_shards:"Récolte {n} cristaux",m_perfect:"{n} passages parfaits",m_runs:"Joue {n} parties",m_combo:"Série parfaite de {n}",m_near:"Frôle une porte {n}×",
+medal_10:"Quartz",medal_25:"Saphir",medal_50:"Rubis",medal_100:"Diamant",zone_0:"Brume lunaire",zone_25:"Grotte de cristal",zone_50:"Nébuleuse rose",zone_75:"Mer d’étoiles dorée",zone_100:"Cosmos",
+pw_magnet:"Aimant",pw_phase:"Mode fantôme",pw_invinc:"Invincible",
+tipTap:"Touche pour monter",tipAim:"Vise le milieu pour un PARFAIT ✦",fAgain:"C’est reparti !",fSmash:"CRAC !",fShieldBroken:"Bouclier brisé",fShield:"Bouclier !",fMagnet:"Aimant !",fInvinc:"INVINCIBLE !",fPhase:"Mode fantôme !",fNear:"De justesse ! +1",fNewRec:"NOUVEAU RECORD",fNewDaily:"RECORD DU JOUR",fZone:"ZONE · {z}",
+tMission:"Mission accomplie : {m} · +25 ✦",tBoxEarned:"Tu as gagné un coffre mystère !",tLevel:"Niveau {n} atteint · +{g} ✦",tNewChar:"Nouveau personnage débloqué : {c}",tAch:"Succès : {a} · +{r} ✦",
+hudToRec:"Plus que {n} pour ton record",hudNewRec:"Nouveau record",oMedal:"Médaille {m}",oToMedal:"Plus que {n} pour {m}",oNewRec:"Nouveau record !",oNewDaily:"Nouveau record du jour !",oFirstRec:"Premier record établi",oFirstDaily:"Premier record du jour établi",
+oToGo:"{label} {v} · encore {n} points",oToGo1:"{label} {v} · encore 1 point",recBest:"Record",recDaily:"Record du jour",perfect:"Parfait",bestStreak:"Meilleure série",levelUp:"Niveau supérieur ! Niveau {n}",
+bWhat:"Qu’y a-t-il dedans ?",bNone:"Aucun coffre",bMaybe:"Des cristaux, ou peut-être un skin rare",bEvery5:"Tu reçois un nouveau coffre toutes les 5 parties",bRare:"Skin rare : {s}",bPick:"Choisis-le dans Skins",bHave:"Tu as maintenant {n} ✦",bAnother:"En ouvrir un autre ({n})",bDone:"Terminé",
+shareText:"J’ai marqué {n} points dans Glowdrift. Tu peux me battre ?",shareTextD:"J’ai marqué {n} points au défi du jour de Glowdrift ({d}). Tu peux me battre ?",cardDaily:"Défi du jour · {d}",cardWith:"Avec {c}",cardPoints:"Points",beatMe:"Tu peux me battre ?",
+iEmptyT:"Pas encore de partie",iEmpty:"Joue ta première partie. Tu verras ensuite ton record, ta moyenne, ta tendance, où tu t’écrases le plus et l’heure où tu joues le mieux.",
+iAvg:"Moyenne",iLast20:"20 dernières parties",iTime:"Temps de jeu",iLongest:"la plus longue : {n}",iPassPct:"{n}% des passages",iEarned:"gagnés au total",runs:"Parties",iLastN:"{n} dernières parties",iBestN:"Record {n}",iAvgN:"Moyenne {n}",
+iStand:"À retenir",iCrash:"Où tu t’écrases",iCrashes:"{n} chutes",iTop:"Pilier du haut {n}",iBottom:"Pilier du bas {n}",iGround:"Sol {n}",iSpread:"Répartition des scores",iRuns:"{n} parties",
+trUp:"Tes 5 dernières parties font en moyenne {n}% de plus que les 5 précédentes. Tu progresses.",trDown:"Tes 5 dernières parties font {n}% de moins que les 5 précédentes. Une petite pause aide souvent à retrouver le rythme.",trWait:"Après 10 parties, tu verras ta tendance ici. Encore {n}.",
+cTop:"{n}% de tes chutes sont contre le pilier du haut. Touche un peu plus tard et laisse ton personnage descendre davantage.",cBottom:"{n}% de tes chutes sont contre le pilier du bas. Touche un peu plus tôt avant d’atteindre l’ouverture.",cGround:"{n}% de tes chutes finissent au sol. Garde un rythme calme et régulier.",
+hour:"Tu joues le mieux vers {h}:00, avec en moyenne {a} points par partie.",o10Low:"{n}% de tes parties atteignent 10 points ou plus. Vise le milieu de chaque ouverture : passages parfaits et cristaux en bonus.",o10Good:"{n}% de tes parties atteignent 10 points ou plus. Belle régularité.",
+sSel:"Choisi",sPick:"Choisir",sBox:"Coffre mystère",sLvl:"Niveau {n} · ✦ {c}",cFrom:"Dès le niveau {n}",
+tCharLocked:"{c} se débloque au niveau {n}",tBoxOnly:"Ce skin ne s’obtient que dans un coffre mystère",tSkinLvl:"Atteins le niveau {n} pour acheter {s}",tUnlocked:"{s} débloqué",tNeed:"Il te manque {n} ✦ pour {s}",
+tShareFail:"Le partage ne fonctionne pas ici. Enregistre la carte ou copie le texte.",tCopied:"Texte copié",tCopyFail:"La copie ne fonctionne pas ici",
+gDay:"Jour {n}",gSub:"Jour {n} d’affilée. Reviens demain pour {g} ✦.",gWeek:"Une semaine complète ! Demain, la série recommence."
+},"Brume|Citrouille|Lilas|Menthe|Clair de lune|Ombre|Aurore|Poussière d’étoiles|Cerise|Lavande|Citron|Écume|Fête|Esprit des bois|Chat fantôme|Petit diable|Petit ange|Petite sorcière|Robo|Monsieur|Étoile|Sucre d’orge|Abysses|Luciole|Chouette de nuit|Pétale de rose|Roi|Cosmos",
+"Fantômet|Lueur|Méduse|Chouette|Abeille|Poisson volant|Gluant|Dragonnet|Pingouin-fusée|Phénix|Pilote d’OVNI",
+"Premier vol~Joue ta première partie|Quartz~Marque 10 points en une partie|Saphir~Marque 25 points en une partie|Rubis~Marque 50 points en une partie|Diamant~Marque 100 points en une partie|Tireur d’élite~Fais une série parfaite de 5|Casse-cou~Frôle une porte 20 fois|Inarrêtable~Brise 5 portes en une partie|Endurant~Joue 50 parties|Esprit fidèle~Joue 3 jours d’affilée|Semaine hantée~Joue 7 jours d’affilée|Collectionneur~Possède 5 skins|Garde-robe~Possède 15 skins|Habitué~Joue 5 défis du jour|Chasseur de trésors~Ouvre 3 coffres mystère|Pilote confirmé~Atteins le niveau 10"),
+de:pack({
+tagline:"Ein Tipp. Schwebe durchs Licht. Wie weit kommst du?",best:"Rekord",streak:"Tagesserie",gems:"Kristalle",level:"Level {n}",play:"Tippen zum Fliegen",controls:"Tippe, klicke oder drücke die Leertaste zum Schweben",
+boxOpen:"Mysterybox öffnen",boxOpenN:"Mysterybox öffnen ({n})",dTitle:"Tägliche Challenge",dSub:"Gleiche Strecke für alle, jeden Tag neu",dBest:"Dein Bestes heute: {b} · {n} Versuche",dBest1:"Dein Bestes heute: {b} · 1 Versuch",
+insights:"Statistik",char:"Figur",skins:"Skins",ach:"Erfolge",soundOn:"Ton an",soundOff:"Ton aus",again:"Nochmal",share:"Teilen",menu:"Menü",retryHint:"Oder tippe irgendwo, um sofort neu zu starten",
+offerTitle:"Fast!",offerSub:"Du hattest {n} Punkte. Einmal pro Runde darfst du weitermachen.",cont:"Weiter",noCont:"Nein, Ergebnis zeigen",offerHint:"Tippe woanders, um sofort neu zu starten",
+paused:"Pausiert",resume:"Weiter",quit:"Beenden",boxTitle:"Mysterybox",shareTitle:"Teile dein Ergebnis",achTitle:"Erfolge",giftTitle:"Tagesbelohnung",charsTitle:"Figuren",langTitle:"Sprache",
+open:"Öffnen",openN:"Öffnen ({n})",shareHint:"Halte die Karte gedrückt oder klicke mit rechts, um sie zu speichern.",nativeShare:"Teilen",copy:"Text kopieren",cardAlt:"Ergebniskarte deiner Runde",claim:"Abholen",
+charHint:"Alle Figuren spielen sich gleich. Deine Skins färben jede Figur.",close:"Schließen",pause:"Pause",challenge:"Challenge",
+mTitle:"Heutige Missionen",mReward:"+25 ✦ pro Mission",done:"Erledigt",m_score:"Erziele {n} Punkte in einer Runde",m_shards:"Sammle {n} Kristalle",m_perfect:"{n} perfekte Durchflüge",m_runs:"Spiele {n} Runden",m_combo:"Perfekt-Serie von {n}",m_near:"{n}× knapp an einem Tor vorbei",
+medal_10:"Quarz",medal_25:"Saphir",medal_50:"Rubin",medal_100:"Diamant",zone_0:"Mondnebel",zone_25:"Kristallhöhle",zone_50:"Rosa Nebel",zone_75:"Goldenes Sternenmeer",zone_100:"Kosmos",
+pw_magnet:"Magnet",pw_phase:"Geistmodus",pw_invinc:"Unbesiegbar",
+tipTap:"Tippe, um nach oben zu schweben",tipAim:"Ziele auf die Mitte für PERFEKT ✦",fAgain:"Auf geht’s!",fSmash:"KRACH!",fShieldBroken:"Schild zerbrochen",fShield:"Schild!",fMagnet:"Magnet!",fInvinc:"UNBESIEGBAR!",fPhase:"Geistmodus!",fNear:"Knapp! +1",fNewRec:"NEUER REKORD",fNewDaily:"NEUER TAGESREKORD",fZone:"ZONE · {z}",
+tMission:"Mission geschafft: {m} · +25 ✦",tBoxEarned:"Du hast eine Mysterybox verdient!",tLevel:"Level {n} erreicht · +{g} ✦",tNewChar:"Neue Figur freigeschaltet: {c}",tAch:"Erfolg: {a} · +{r} ✦",
+hudToRec:"Noch {n} bis zum Rekord",hudNewRec:"Neuer Rekord",oMedal:"{m}-Medaille",oToMedal:"Noch {n} bis {m}",oNewRec:"Neuer Rekord!",oNewDaily:"Neuer Tagesrekord!",oFirstRec:"Erster Rekord aufgestellt",oFirstDaily:"Erster Tagesrekord aufgestellt",
+oToGo:"{label} {v} · noch {n} Punkte",oToGo1:"{label} {v} · noch 1 Punkt",recBest:"Rekord",recDaily:"Tagesrekord",perfect:"Perfekt",bestStreak:"Beste Serie",levelUp:"Level up! Jetzt Level {n}",
+bWhat:"Was ist drin?",bNone:"Keine Boxen",bMaybe:"Kristalle oder vielleicht ein seltener Skin",bEvery5:"Alle 5 Runden bekommst du eine neue Box",bRare:"Seltener Skin: {s}",bPick:"Wähle ihn unter Skins",bHave:"Du hast jetzt {n} ✦",bAnother:"Noch eine öffnen ({n})",bDone:"Fertig",
+shareText:"Ich habe {n} Punkte in Glowdrift geschafft. Schlägst du mich?",shareTextD:"Ich habe {n} Punkte in der Glowdrift-Tageschallenge ({d}) geschafft. Schlägst du mich?",cardDaily:"Tägliche Challenge · {d}",cardWith:"Mit {c}",cardPoints:"Punkte",beatMe:"Schlägst du mich?",
+iEmptyT:"Noch keine Runden",iEmpty:"Spiel deine erste Runde. Danach siehst du hier deinen Rekord, deinen Schnitt, deinen Trend, wo du meistens crashst und zu welcher Uhrzeit du am besten spielst.",
+iAvg:"Schnitt",iLast20:"letzte 20 Runden",iTime:"Spielzeit",iLongest:"längste: {n}",iPassPct:"{n}% der Durchflüge",iEarned:"insgesamt verdient",runs:"Runden",iLastN:"Letzte {n} Runden",iBestN:"Rekord {n}",iAvgN:"Schnitt {n}",
+iStand:"Was auffällt",iCrash:"Wo du crashst",iCrashes:"{n} Crashs",iTop:"Obere Säule {n}",iBottom:"Untere Säule {n}",iGround:"Boden {n}",iSpread:"Punkteverteilung",iRuns:"{n} Runden",
+trUp:"Deine letzten 5 Runden liegen im Schnitt {n}% über den 5 davor. Es geht aufwärts.",trDown:"Deine letzten 5 Runden liegen {n}% unter den 5 davor. Eine kurze Pause hilft oft, den Rhythmus wiederzufinden.",trWait:"Nach 10 Runden siehst du hier deinen Trend. Noch {n}.",
+cTop:"{n}% deiner Crashs sind an der oberen Säule. Tippe etwas später und lass deine Figur mehr sinken.",cBottom:"{n}% deiner Crashs sind an der unteren Säule. Tippe etwas früher, bevor du die Lücke erreichst.",cGround:"{n}% deiner Crashs enden am Boden. Halte einen ruhigen, gleichmäßigen Tipp-Rhythmus.",
+hour:"Du spielst am besten gegen {h}:00 Uhr, mit im Schnitt {a} Punkten pro Runde.",o10Low:"{n}% deiner Runden erreichen 10 Punkte oder mehr. Ziele auf die Mitte jeder Lücke: das gibt perfekte Durchflüge und Extra-Kristalle.",o10Good:"{n}% deiner Runden erreichen 10 Punkte oder mehr. Schön konstant.",
+sSel:"Gewählt",sPick:"Wählen",sBox:"Aus der Mysterybox",sLvl:"Level {n} · ✦ {c}",cFrom:"Ab Level {n}",
+tCharLocked:"{c} wird auf Level {n} freigeschaltet",tBoxOnly:"Diesen Skin gibt es nur in einer Mysterybox",tSkinLvl:"Erreiche Level {n}, um {s} zu kaufen",tUnlocked:"{s} freigeschaltet",tNeed:"Dir fehlen {n} ✦ für {s}",
+tShareFail:"Teilen klappt hier nicht. Speichere die Karte oder kopiere den Text.",tCopied:"Text kopiert",tCopyFail:"Kopieren klappt hier nicht",
+gDay:"Tag {n}",gSub:"Tag {n} in Folge. Komm morgen für {g} ✦ wieder.",gWeek:"Eine ganze Woche! Morgen beginnt die Serie neu."
+},"Nebel|Kürbis|Flieder|Minze|Mondlicht|Schatten|Aurora|Sternenstaub|Kirsche|Lavendel|Zitrone|Meerschaum|Party|Waldgeist|Geisterkatze|Teufelchen|Engelchen|Hexchen|Robo|Herr Zylinder|Sternchen|Zuckerstange|Tiefsee|Glühwürmchen|Nachteule|Rosenblatt|König|Kosmos",
+"Geistchen|Glimmer|Qualle|Eulchen|Bienchen|Flugfisch|Schleimi|Drachenkind|Düsenpinguin|Phönix|UFO-Pilot",
+"Erster Flug~Spiel deine erste Runde|Quarz~Erziele 10 Punkte in einer Runde|Saphir~Erziele 25 Punkte in einer Runde|Rubin~Erziele 50 Punkte in einer Runde|Diamant~Erziele 100 Punkte in einer Runde|Scharfschütze~Schaffe eine Perfekt-Serie von 5|Draufgänger~Flieg 20× knapp an einem Tor vorbei|Unaufhaltsam~Zerbrich 5 Tore in einer Runde|Durchhalter~Spiele 50 Runden|Treuer Geist~Spiele 3 Tage in Folge|Spukwoche~Spiele 7 Tage in Folge|Sammler~Besitze 5 Skins|Kleiderschrank~Besitze 15 Skins|Stammgast~Spiele 5 Tages-Challenges|Schatzsucher~Öffne 3 Mysteryboxen|Erfahrener Flieger~Erreiche Level 10"),
+es:pack({
+tagline:"Un toque. Flota entre la luz. ¿Hasta dónde llegarás?",best:"Récord",streak:"Racha",gems:"Cristales",level:"Nivel {n}",play:"Toca para volar",controls:"Toca, haz clic o pulsa espacio para flotar",
+boxOpen:"Abrir caja misteriosa",boxOpenN:"Abrir caja misteriosa ({n})",dTitle:"Reto diario",dSub:"El mismo recorrido para todos, nuevo cada día",dBest:"Tu mejor de hoy: {b} · {n} intentos",dBest1:"Tu mejor de hoy: {b} · 1 intento",
+insights:"Estadísticas",char:"Personaje",skins:"Skins",ach:"Logros",soundOn:"Sonido sí",soundOff:"Sonido no",again:"Otra vez",share:"Compartir",menu:"Menú",retryHint:"O toca en cualquier sitio para empezar de nuevo al instante",
+offerTitle:"¡Casi!",offerSub:"Tenías {n} puntos. Puedes continuar una vez por partida.",cont:"Continuar",noCont:"No, ver mi puntuación",offerHint:"Toca en otro sitio para empezar de nuevo al instante",
+paused:"En pausa",resume:"Seguir",quit:"Salir",boxTitle:"Caja misteriosa",shareTitle:"Comparte tu puntuación",achTitle:"Logros",giftTitle:"Premio diario",charsTitle:"Personajes",langTitle:"Idioma",
+open:"Abrir",openN:"Abrir ({n})",shareHint:"Mantén pulsada la tarjeta o haz clic derecho para guardarla.",nativeShare:"Compartir",copy:"Copiar texto",cardAlt:"Tarjeta con la puntuación de tu partida",claim:"Recoger",
+charHint:"Todos los personajes se juegan igual. Tus skins colorean a cada personaje.",close:"Cerrar",pause:"Pausa",challenge:"Reto",
+mTitle:"Misiones de hoy",mReward:"+25 ✦ por misión",done:"Hecho",m_score:"Consigue {n} puntos en una partida",m_shards:"Recoge {n} cristales",m_perfect:"{n} pasos perfectos",m_runs:"Juega {n} partidas",m_combo:"Racha perfecta de {n}",m_near:"Roza una puerta {n}×",
+medal_10:"Cuarzo",medal_25:"Zafiro",medal_50:"Rubí",medal_100:"Diamante",zone_0:"Bruma lunar",zone_25:"Cueva de cristal",zone_50:"Nebulosa rosa",zone_75:"Mar de estrellas dorado",zone_100:"Cosmos",
+pw_magnet:"Imán",pw_phase:"Modo fantasma",pw_invinc:"Invencible",
+tipTap:"Toca para subir",tipAim:"Apunta al centro para un PERFECTO ✦",fAgain:"¡Allá vamos otra vez!",fSmash:"¡CRAC!",fShieldBroken:"Escudo roto",fShield:"¡Escudo!",fMagnet:"¡Imán!",fInvinc:"¡INVENCIBLE!",fPhase:"¡Modo fantasma!",fNear:"¡Por los pelos! +1",fNewRec:"NUEVO RÉCORD",fNewDaily:"NUEVO RÉCORD DIARIO",fZone:"ZONA · {z}",
+tMission:"Misión cumplida: {m} · +25 ✦",tBoxEarned:"¡Has ganado una caja misteriosa!",tLevel:"Nivel {n} alcanzado · +{g} ✦",tNewChar:"Nuevo personaje desbloqueado: {c}",tAch:"Logro: {a} · +{r} ✦",
+hudToRec:"Faltan {n} para tu récord",hudNewRec:"Nuevo récord",oMedal:"Medalla de {m}",oToMedal:"Faltan {n} para {m}",oNewRec:"¡Nuevo récord!",oNewDaily:"¡Nuevo récord diario!",oFirstRec:"Primer récord conseguido",oFirstDaily:"Primer récord diario conseguido",
+oToGo:"{label} {v} · faltan {n} puntos",oToGo1:"{label} {v} · falta 1 punto",recBest:"Récord",recDaily:"Récord diario",perfect:"Perfecto",bestStreak:"Mejor racha",levelUp:"¡Subes de nivel! Nivel {n}",
+bWhat:"¿Qué habrá dentro?",bNone:"No hay cajas",bMaybe:"Cristales o quizá una skin rara",bEvery5:"Cada 5 partidas recibes una caja nueva",bRare:"Skin rara: {s}",bPick:"Elígela en Skins",bHave:"Ahora tienes {n} ✦",bAnother:"Abrir otra ({n})",bDone:"Listo",
+shareText:"He hecho {n} puntos en Glowdrift. ¿Puedes superarme?",shareTextD:"He hecho {n} puntos en el reto diario de Glowdrift ({d}). ¿Puedes superarme?",cardDaily:"Reto diario · {d}",cardWith:"Con {c}",cardPoints:"Puntos",beatMe:"¿Puedes superarme?",
+iEmptyT:"Aún no hay partidas",iEmpty:"Juega tu primera partida. Después verás aquí tu récord, tu media, tu tendencia, dónde chocas más y a qué hora juegas mejor.",
+iAvg:"Media",iLast20:"últimas 20 partidas",iTime:"Tiempo de juego",iLongest:"más larga: {n}",iPassPct:"{n}% de los pasos",iEarned:"ganados en total",runs:"Partidas",iLastN:"Últimas {n} partidas",iBestN:"Récord {n}",iAvgN:"Media {n}",
+iStand:"Lo que destaca",iCrash:"Dónde chocas",iCrashes:"{n} choques",iTop:"Pilar superior {n}",iBottom:"Pilar inferior {n}",iGround:"Suelo {n}",iSpread:"Reparto de puntuaciones",iRuns:"{n} partidas",
+trUp:"Tus últimas 5 partidas puntúan de media un {n}% más que las 5 anteriores. Vas a mejor.",trDown:"Tus últimas 5 partidas puntúan un {n}% menos que las 5 anteriores. Una pausa corta suele ayudar a recuperar el ritmo.",trWait:"Tras 10 partidas verás aquí tu tendencia. Faltan {n}.",
+cTop:"El {n}% de tus choques es contra el pilar superior. Toca un poco más tarde y deja que tu personaje baje más.",cBottom:"El {n}% de tus choques es contra el pilar inferior. Toca un poco antes de llegar al hueco.",cGround:"El {n}% de tus choques acaba en el suelo. Mantén un ritmo de toques tranquilo y constante.",
+hour:"Juegas mejor hacia las {h}:00, con una media de {a} puntos por partida.",o10Low:"El {n}% de tus partidas llega a 10 puntos o más. Apunta al centro de cada hueco: eso da pasos perfectos y cristales extra.",o10Good:"El {n}% de tus partidas llega a 10 puntos o más. Muy constante.",
+sSel:"Elegida",sPick:"Elegir",sBox:"De la caja misteriosa",sLvl:"Nivel {n} · ✦ {c}",cFrom:"Desde el nivel {n}",
+tCharLocked:"{c} se desbloquea en el nivel {n}",tBoxOnly:"Esta skin solo sale en una caja misteriosa",tSkinLvl:"Llega al nivel {n} para comprar {s}",tUnlocked:"{s} desbloqueada",tNeed:"Te faltan {n} ✦ para {s}",
+tShareFail:"Compartir no funciona aquí. Guarda la tarjeta o copia el texto.",tCopied:"Texto copiado",tCopyFail:"Copiar no funciona aquí",
+gDay:"Día {n}",gSub:"Día {n} seguido. Vuelve mañana por {g} ✦.",gWeek:"¡Una semana entera! Mañana la racha empieza de nuevo."
+},"Niebla|Calabaza|Lila|Menta|Luz de luna|Sombra|Aurora|Polvo estelar|Cereza|Lavanda|Limón|Espuma|Fiesta|Espíritu del bosque|Gato fantasma|Diablillo|Angelito|Brujita|Robo|Señor|Estrellita|Bastón de caramelo|Mar profundo|Luciérnaga|Búho nocturno|Pétalo de rosa|Rey|Cosmos",
+"Fantasmita|Destello|Medusa|Buhíto|Abejita|Pez volador|Gelatina|Dragoncito|Pingüino cohete|Fénix|Piloto OVNI",
+"Primer vuelo~Juega tu primera partida|Cuarzo~Consigue 10 puntos en una partida|Zafiro~Consigue 25 puntos en una partida|Rubí~Consigue 50 puntos en una partida|Diamante~Consigue 100 puntos en una partida|Francotirador~Logra una racha perfecta de 5|Temerario~Roza una puerta 20 veces|Imparable~Rompe 5 puertas en una partida|Constante~Juega 50 partidas|Espíritu fiel~Juega 3 días seguidos|Semana fantasma~Juega 7 días seguidos|Coleccionista~Ten 5 skins|Armario~Ten 15 skins|Asiduo~Juega 5 retos diarios|Cazatesoros~Abre 3 cajas misteriosas|Piloto experto~Llega al nivel 10"),
+pt:pack({
+tagline:"Um toque. Flutue pela luz. Até onde você chega?",best:"Recorde",streak:"Sequência",gems:"Cristais",level:"Nível {n}",play:"Toque para voar",controls:"Toque, clique ou aperte espaço para flutuar",
+boxOpen:"Abrir caixa misteriosa",boxOpenN:"Abrir caixa misteriosa ({n})",dTitle:"Desafio diário",dSub:"O mesmo percurso para todos, novo todo dia",dBest:"Seu melhor hoje: {b} · {n} tentativas",dBest1:"Seu melhor hoje: {b} · 1 tentativa",
+insights:"Estatísticas",char:"Personagem",skins:"Skins",ach:"Conquistas",soundOn:"Som ligado",soundOff:"Som desligado",again:"Jogar de novo",share:"Compartilhar",menu:"Menu",retryHint:"Ou toque em qualquer lugar para recomeçar na hora",
+offerTitle:"Quase!",offerSub:"Você tinha {n} pontos. Dá para continuar uma vez por partida.",cont:"Continuar",noCont:"Não, ver minha pontuação",offerHint:"Toque em outro lugar para recomeçar na hora",
+paused:"Pausado",resume:"Continuar",quit:"Sair",boxTitle:"Caixa misteriosa",shareTitle:"Compartilhe sua pontuação",achTitle:"Conquistas",giftTitle:"Prêmio diário",charsTitle:"Personagens",langTitle:"Idioma",
+open:"Abrir",openN:"Abrir ({n})",shareHint:"Toque e segure o cartão, ou clique com o botão direito, para salvá-lo.",nativeShare:"Compartilhar",copy:"Copiar texto",cardAlt:"Cartão com a pontuação da sua partida",claim:"Pegar",
+charHint:"Todos os personagens jogam igual. Suas skins colorem cada personagem.",close:"Fechar",pause:"Pausar",challenge:"Desafio",
+mTitle:"Missões de hoje",mReward:"+25 ✦ por missão",done:"Concluída",m_score:"Faça {n} pontos em uma partida",m_shards:"Colete {n} cristais",m_perfect:"{n} passagens perfeitas",m_runs:"Jogue {n} partidas",m_combo:"Sequência perfeita de {n}",m_near:"Passe raspando por um portal {n}×",
+medal_10:"Quartzo",medal_25:"Safira",medal_50:"Rubi",medal_100:"Diamante",zone_0:"Névoa lunar",zone_25:"Caverna de cristal",zone_50:"Nebulosa rosa",zone_75:"Mar de estrelas dourado",zone_100:"Cosmos",
+pw_magnet:"Ímã",pw_phase:"Modo fantasma",pw_invinc:"Invencível",
+tipTap:"Toque para subir",tipAim:"Mire no meio para um PERFEITO ✦",fAgain:"Lá vamos nós de novo!",fSmash:"CRAC!",fShieldBroken:"Escudo quebrado",fShield:"Escudo!",fMagnet:"Ímã!",fInvinc:"INVENCÍVEL!",fPhase:"Modo fantasma!",fNear:"Por um triz! +1",fNewRec:"NOVO RECORDE",fNewDaily:"NOVO RECORDE DO DIA",fZone:"ZONA · {z}",
+tMission:"Missão cumprida: {m} · +25 ✦",tBoxEarned:"Você ganhou uma caixa misteriosa!",tLevel:"Nível {n} alcançado · +{g} ✦",tNewChar:"Novo personagem desbloqueado: {c}",tAch:"Conquista: {a} · +{r} ✦",
+hudToRec:"Faltam {n} para o seu recorde",hudNewRec:"Novo recorde",oMedal:"Medalha de {m}",oToMedal:"Faltam {n} para {m}",oNewRec:"Novo recorde!",oNewDaily:"Novo recorde do dia!",oFirstRec:"Primeiro recorde marcado",oFirstDaily:"Primeiro recorde do dia marcado",
+oToGo:"{label} {v} · faltam {n} pontos",oToGo1:"{label} {v} · falta 1 ponto",recBest:"Recorde",recDaily:"Recorde do dia",perfect:"Perfeito",bestStreak:"Melhor sequência",levelUp:"Subiu de nível! Agora nível {n}",
+bWhat:"O que tem dentro?",bNone:"Nenhuma caixa",bMaybe:"Cristais ou talvez uma skin rara",bEvery5:"A cada 5 partidas você ganha uma caixa nova",bRare:"Skin rara: {s}",bPick:"Escolha em Skins",bHave:"Agora você tem {n} ✦",bAnother:"Abrir outra ({n})",bDone:"Pronto",
+shareText:"Fiz {n} pontos no Glowdrift. Você consegue me vencer?",shareTextD:"Fiz {n} pontos no desafio diário do Glowdrift ({d}). Você consegue me vencer?",cardDaily:"Desafio diário · {d}",cardWith:"Com {c}",cardPoints:"Pontos",beatMe:"Consegue me vencer?",
+iEmptyT:"Nenhuma partida ainda",iEmpty:"Jogue sua primeira partida. Depois você verá aqui seu recorde, sua média, sua tendência, onde você mais bate e em que horário joga melhor.",
+iAvg:"Média",iLast20:"últimas 20 partidas",iTime:"Tempo de jogo",iLongest:"maior: {n}",iPassPct:"{n}% das passagens",iEarned:"ganhos no total",runs:"Partidas",iLastN:"Últimas {n} partidas",iBestN:"Recorde {n}",iAvgN:"Média {n}",
+iStand:"O que chama atenção",iCrash:"Onde você bate",iCrashes:"{n} batidas",iTop:"Pilar de cima {n}",iBottom:"Pilar de baixo {n}",iGround:"Chão {n}",iSpread:"Distribuição de pontos",iRuns:"{n} partidas",
+trUp:"Suas últimas 5 partidas pontuam em média {n}% mais que as 5 anteriores. Você está melhorando.",trDown:"Suas últimas 5 partidas pontuam {n}% menos que as 5 anteriores. Uma pausa curta costuma ajudar a recuperar o ritmo.",trWait:"Depois de 10 partidas você verá sua tendência aqui. Faltam {n}.",
+cTop:"{n}% das suas batidas são no pilar de cima. Toque um pouco mais tarde e deixe seu personagem descer mais.",cBottom:"{n}% das suas batidas são no pilar de baixo. Toque um pouco antes de chegar à abertura.",cGround:"{n}% das suas batidas terminam no chão. Mantenha um ritmo de toques calmo e constante.",
+hour:"Você joga melhor por volta das {h}:00, com média de {a} pontos por partida.",o10Low:"{n}% das suas partidas chegam a 10 pontos ou mais. Mire no meio de cada abertura: isso dá passagens perfeitas e cristais extras.",o10Good:"{n}% das suas partidas chegam a 10 pontos ou mais. Bem consistente.",
+sSel:"Escolhida",sPick:"Escolher",sBox:"Da caixa misteriosa",sLvl:"Nível {n} · ✦ {c}",cFrom:"A partir do nível {n}",
+tCharLocked:"{c} é desbloqueado no nível {n}",tBoxOnly:"Esta skin só vem em uma caixa misteriosa",tSkinLvl:"Chegue ao nível {n} para comprar {s}",tUnlocked:"{s} desbloqueada",tNeed:"Faltam {n} ✦ para {s}",
+tShareFail:"Compartilhar não funciona aqui. Salve o cartão ou copie o texto.",tCopied:"Texto copiado",tCopyFail:"Copiar não funciona aqui",
+gDay:"Dia {n}",gSub:"Dia {n} seguido. Volte amanhã para ganhar {g} ✦.",gWeek:"Uma semana inteira! Amanhã a sequência recomeça."
+},"Névoa|Abóbora|Lilás|Menta|Luar|Sombra|Aurora|Poeira estelar|Cereja|Lavanda|Limão|Espuma do mar|Festa|Espírito da floresta|Gato fantasma|Diabinho|Anjinho|Bruxinha|Robô|Senhor|Estrelinha|Bengala doce|Mar profundo|Vaga-lume|Coruja noturna|Pétala de rosa|Rei|Cosmos",
+"Fantasminha|Brilho|Água-viva|Corujinha|Abelhinha|Peixe-voador|Gosminha|Dragãozinho|Pinguim a jato|Fênix|Piloto de OVNI",
+"Primeiro voo~Jogue sua primeira partida|Quartzo~Faça 10 pontos em uma partida|Safira~Faça 25 pontos em uma partida|Rubi~Faça 50 pontos em uma partida|Diamante~Faça 100 pontos em uma partida|Atirador de elite~Faça uma sequência perfeita de 5|Destemido~Passe raspando por um portal 20 vezes|Imparável~Quebre 5 portais em uma partida|Persistente~Jogue 50 partidas|Espírito fiel~Jogue 3 dias seguidos|Semana assombrada~Jogue 7 dias seguidos|Colecionador~Tenha 5 skins|Guarda-roupa~Tenha 15 skins|Frequentador~Jogue 5 desafios diários|Caçador de tesouros~Abra 3 caixas misteriosas|Piloto experiente~Chegue ao nível 10"),
+};
+Object.assign(I18N.en,{today:'Today',settings:'Settings'});Object.assign(I18N.nl,{today:'Vandaag',settings:'Instellingen'});Object.assign(I18N.fr,{today:'Aujourd’hui',settings:'Réglages'});Object.assign(I18N.de,{today:'Heute',settings:'Einstellungen'});Object.assign(I18N.es,{today:'Hoy',settings:'Ajustes'});Object.assign(I18N.pt,{today:'Hoje',settings:'Ajustes'});
+Object.assign(I18N.en,{skin_neon:'Neon',skin_bunny:'Bunny',skin_vlok:'Snowflake',skin_kauwgom:'Bubblegum',skin_mango:'Mango',skin_dj:'DJ Ghost',skin_ninja:'Ninja',skin_piraat:'Pirate',skin_ijs:'Frost',skin_lava:'Lava',skin_prisma:'Prism',skin_melkweg:'Galaxy',skin_spookkoning:'Ghost King',skin_eclips:'Eclipse',rarR:'Rare',rarE:'Epic',rarL:'Legendary',bCount:'Rare skins: {n} / {m}',bPity:'Every 4th box without a skin gives one for sure'});Object.assign(I18N.nl,{skin_neon:'Neon',skin_bunny:'Konijntje',skin_vlok:'Sneeuwvlok',skin_kauwgom:'Kauwgom',skin_mango:'Mango',skin_dj:'DJ Spook',skin_ninja:'Ninja',skin_piraat:'Piraat',skin_ijs:'IJskristal',skin_lava:'Lava',skin_prisma:'Prisma',skin_melkweg:'Melkweg',skin_spookkoning:'Spookkoning',skin_eclips:'Eclips',rarR:'Zeldzaam',rarE:'Episch',rarL:'Legendarisch',bCount:'Zeldzame skins: {n} / {m}',bPity:'Elke 4e kist zonder skin geeft er gegarandeerd één'});Object.assign(I18N.fr,{skin_neon:'Néon',skin_bunny:'Lapinou',skin_vlok:'Flocon',skin_kauwgom:'Chewing-gum',skin_mango:'Mangue',skin_dj:'DJ Fantôme',skin_ninja:'Ninja',skin_piraat:'Pirate',skin_ijs:'Givre',skin_lava:'Lave',skin_prisma:'Prisme',skin_melkweg:'Galaxie',skin_spookkoning:'Roi fantôme',skin_eclips:'Éclipse',rarR:'Rare',rarE:'Épique',rarL:'Légendaire',bCount:'Skins rares : {n} / {m}',bPity:'Le 4e coffre sans skin en donne une à coup sûr'});Object.assign(I18N.de,{skin_neon:'Neon',skin_bunny:'Häschen',skin_vlok:'Schneeflocke',skin_kauwgom:'Kaugummi',skin_mango:'Mango',skin_dj:'DJ Geist',skin_ninja:'Ninja',skin_piraat:'Pirat',skin_ijs:'Frost',skin_lava:'Lava',skin_prisma:'Prisma',skin_melkweg:'Galaxie',skin_spookkoning:'Geisterkönig',skin_eclips:'Finsternis',rarR:'Selten',rarE:'Episch',rarL:'Legendär',bCount:'Seltene Skins: {n} / {m}',bPity:'Jede 4. Box ohne Skin gibt garantiert einen'});Object.assign(I18N.es,{skin_neon:'Neón',skin_bunny:'Conejito',skin_vlok:'Copo de nieve',skin_kauwgom:'Chicle',skin_mango:'Mango',skin_dj:'DJ Fantasma',skin_ninja:'Ninja',skin_piraat:'Pirata',skin_ijs:'Escarcha',skin_lava:'Lava',skin_prisma:'Prisma',skin_melkweg:'Galaxia',skin_spookkoning:'Rey fantasma',skin_eclips:'Eclipse',rarR:'Rara',rarE:'Épica',rarL:'Legendaria',bCount:'Skins raras: {n} / {m}',bPity:'La 4.ª caja sin skin te da una seguro'});Object.assign(I18N.pt,{skin_neon:'Neon',skin_bunny:'Coelhinho',skin_vlok:'Floco de neve',skin_kauwgom:'Chiclete',skin_mango:'Manga',skin_dj:'DJ Fantasma',skin_ninja:'Ninja',skin_piraat:'Pirata',skin_ijs:'Geada',skin_lava:'Lava',skin_prisma:'Prisma',skin_melkweg:'Galáxia',skin_spookkoning:'Rei fantasma',skin_eclips:'Eclipse',rarR:'Rara',rarE:'Épica',rarL:'Lendária',bCount:'Skins raras: {n} / {m}',bPity:'A 4ª caixa sem skin garante uma'});
+const TERMS={"en": {"u": "Last updated: 2 December 2026", "short": "Glowdrift was designed, programmed and directed entirely by artificial intelligence (AI) as a non-commercial experiment. It earns no money and is provided “as is”, without any warranty. To the fullest extent permitted by law, the makers accept no liability of any kind. By installing, opening or playing Glowdrift, you confirm that you have read and accept the full Terms & Disclaimer.", "s": [["1. An AI experiment", "Glowdrift (the “Game”) was conceived, designed, programmed and directed entirely by artificial intelligence (AI). The Game is an experiment intended solely to explore how quickly and how well AI can create a game. Its content was generated by AI and may contain errors, inaccuracies or unexpected behaviour."], ["2. Non-commercial", "The Game is offered free of charge and on a strictly non-commercial basis. The makers earn no revenue from it. The Game contains no advertising and no purchases with real money. Crystals, skins, characters and all other in-game items have no monetary value, cannot be exchanged for money and confer no rights of any kind."], ["3. Intellectual property", "To the best of the makers’ knowledge, no third-party protected material has knowingly been used. The name, characters, graphics, sounds and texts were created specifically for the Game. Any resemblance to existing works, brands, games or persons is purely coincidental and unintended. The fonts used (Unbounded and Manrope) are licensed under the SIL Open Font License. If you believe that any part of the Game infringes your rights, please contact the makers; the content concerned will be reviewed and, where justified, removed without delay. Such notification is the agreed first step before any other action."], ["4. Provided “as is”", "The Game is provided “as is” and “as available”, without warranties or conditions of any kind, whether express or implied, including but not limited to warranties of merchantability, fitness for a particular purpose, accuracy, availability, compatibility, security and non-infringement. The makers do not warrant that the Game will be uninterrupted, error-free or free of harmful components, or that progress or data will be preserved."], ["5. Limitation of liability", "To the fullest extent permitted by applicable law, the makers, contributors and any person involved in the Game shall not be liable for any damage or loss whatsoever, whether direct, indirect, incidental, special, consequential or punitive, including but not limited to loss of data or game progress, damage to devices, loss of profit, loss of time or any other harm, arising out of or in connection with the installation, use of or inability to use the Game, on any legal basis, even if advised of the possibility of such damage. Where liability cannot be fully excluded by law, it is limited to the minimum extent permitted."], ["6. Use at your own risk", "You install and use the Game entirely at your own risk and are solely responsible for your device and for how you use the Game. Play responsibly and take regular breaks. Do not play in situations that require your attention, such as driving or crossing the street. The Game contains moving and flashing light effects; if you are sensitive to these (for example photosensitive epilepsy), consult a doctor before playing. Minors should play only with the permission of a parent or guardian."], ["7. Acceptance", "By downloading, installing, opening or playing the Game, you declare that you have read, understood and accepted these Terms & Disclaimer in full. If you do not agree, do not use the Game and remove it from your device."], ["8. Changes", "The makers may amend these terms at any time. The current version is always available in the Game under Settings. Continued use of the Game after an amendment constitutes acceptance of the amended terms."], ["9. Mandatory law and severability", "Nothing in these terms excludes or limits any liability or consumer right that cannot be excluded or limited under mandatory applicable law. If any provision is found to be invalid or unenforceable, it shall be limited to the minimum extent necessary, and the remaining provisions shall remain in full force and effect."], ["10. Developer and contact", "Glowdrift is developed and published by Atomorph Labs (the “makers”). For questions, complaints or notices, including notices about intellectual property, contact: atomorphlabs@gmail.com."]]}, "nl": {"u": "Laatst bijgewerkt: 2 december 2026", "short": "Glowdrift is volledig door artificiële intelligentie (AI) ontworpen, geprogrammeerd en aangestuurd, als niet-commercieel experiment. Er worden geen inkomsten mee verdiend en het spel wordt geleverd “zoals het is”, zonder enige garantie. Voor zover de wet dat toestaat, aanvaarden de makers geen enkele aansprakelijkheid. Door Glowdrift te installeren, te openen of te spelen, bevestig je dat je de volledige voorwaarden en disclaimer hebt gelezen en aanvaardt.", "s": [["1. Een AI-experiment", "Glowdrift (het “Spel”) is volledig door artificiële intelligentie (AI) bedacht, ontworpen, geprogrammeerd en aangestuurd. Het Spel is een experiment dat uitsluitend bedoeld is om te onderzoeken hoe snel en hoe goed AI een spel kan maken. De inhoud is door AI gegenereerd en kan fouten, onnauwkeurigheden of onverwacht gedrag bevatten."], ["2. Niet-commercieel", "Het Spel wordt gratis en op strikt niet-commerciële basis aangeboden. De makers verdienen er geen inkomsten mee. Het Spel bevat geen advertenties en geen aankopen met echt geld. Kristallen, skins, figuren en alle andere items in het spel hebben geen geldwaarde, kunnen niet worden ingewisseld voor geld en geven geen enkel recht."], ["3. Intellectuele eigendom", "Voor zover de makers weten, is er geen beschermd materiaal van derden bewust gebruikt. De naam, figuren, afbeeldingen, geluiden en teksten zijn speciaal voor het Spel gemaakt. Elke gelijkenis met bestaande werken, merken, spellen of personen berust op louter toeval en is niet bedoeld. De gebruikte lettertypes (Unbounded en Manrope) vallen onder de SIL Open Font License. Meen je dat een onderdeel van het Spel inbreuk maakt op jouw rechten, neem dan contact op met de makers; de betrokken inhoud wordt dan onderzocht en, indien terecht, onverwijld verwijderd. Zo’n melding is de afgesproken eerste stap vóór elke andere actie."], ["4. Geleverd “zoals het is”", "Het Spel wordt geleverd “zoals het is” en “zoals beschikbaar”, zonder garanties of voorwaarden van welke aard ook, uitdrukkelijk of stilzwijgend, met inbegrip van maar niet beperkt tot garanties van verkoopbaarheid, geschiktheid voor een bepaald doel, juistheid, beschikbaarheid, compatibiliteit, veiligheid en het niet maken van inbreuk. De makers garanderen niet dat het Spel ononderbroken, foutloos of vrij van schadelijke onderdelen werkt, noch dat voortgang of gegevens bewaard blijven."], ["5. Beperking van aansprakelijkheid", "Voor zover maximaal toegestaan door het toepasselijke recht zijn de makers, medewerkers en alle bij het Spel betrokken personen niet aansprakelijk voor enige schade of enig verlies, hetzij direct, indirect, incidenteel, bijzonder, gevolg- of punitieve schade, met inbegrip van maar niet beperkt tot verlies van gegevens of spelvoortgang, schade aan toestellen, winstderving, tijdverlies of enig ander nadeel, voortvloeiend uit of verband houdend met de installatie, het gebruik of de onmogelijkheid tot gebruik van het Spel, op welke juridische grondslag ook, zelfs indien op de mogelijkheid van zulke schade werd gewezen. Waar aansprakelijkheid wettelijk niet volledig kan worden uitgesloten, is zij beperkt tot het minimum dat de wet toestaat."], ["6. Gebruik op eigen risico", "Je installeert en gebruikt het Spel volledig op eigen risico en bent als enige verantwoordelijk voor je toestel en voor de manier waarop je het Spel gebruikt. Speel verantwoord en neem regelmatig pauze. Speel niet in situaties die je aandacht vragen, zoals tijdens het rijden of bij het oversteken. Het Spel bevat bewegende en flitsende lichteffecten; ben je daar gevoelig voor (bijvoorbeeld bij fotosensitieve epilepsie), raadpleeg dan een arts voor je speelt. Minderjarigen spelen alleen met toestemming van een ouder of voogd."], ["7. Aanvaarding", "Door het Spel te downloaden, te installeren, te openen of te spelen, verklaar je dat je deze voorwaarden en disclaimer volledig hebt gelezen, begrepen en aanvaard. Ga je niet akkoord, gebruik het Spel dan niet en verwijder het van je toestel."], ["8. Wijzigingen", "De makers kunnen deze voorwaarden op elk moment wijzigen. De actuele versie staat altijd in het Spel onder Instellingen. Wie het Spel na een wijziging blijft gebruiken, aanvaardt de gewijzigde voorwaarden."], ["9. Dwingend recht en deelbaarheid", "Niets in deze voorwaarden sluit aansprakelijkheid of consumentenrechten uit of beperkt die, voor zover dat volgens dwingend toepasselijk recht niet mogelijk is. Blijkt een bepaling ongeldig of niet afdwingbaar, dan wordt zij beperkt tot het strikt noodzakelijke en blijven de overige bepalingen volledig van kracht."], ["10. Ontwikkelaar en contact", "Glowdrift wordt ontwikkeld en uitgegeven door Atomorph Labs (de “makers”). Voor vragen, klachten of meldingen, ook over intellectuele eigendom, neem je contact op via atomorphlabs@gmail.com."]]}, "fr": {"u": "Dernière mise à jour : 2 décembre 2026", "short": "Glowdrift a été entièrement conçu, programmé et dirigé par une intelligence artificielle (IA), dans le cadre d’une expérience non commerciale. Il ne génère aucun revenu et est fourni « tel quel », sans aucune garantie. Dans toute la mesure permise par la loi, les créateurs déclinent toute responsabilité. En installant, en ouvrant ou en jouant à Glowdrift, vous confirmez avoir lu et accepté l’intégralité des conditions et de l’avertissement.", "s": [["1. Une expérience d’IA", "Glowdrift (le « Jeu ») a été imaginé, conçu, programmé et dirigé entièrement par une intelligence artificielle (IA). Le Jeu est une expérience destinée uniquement à étudier à quelle vitesse et avec quelle qualité une IA peut créer un jeu. Son contenu a été généré par une IA et peut comporter des erreurs, des inexactitudes ou un comportement inattendu."], ["2. Non commercial", "Le Jeu est proposé gratuitement et sur une base strictement non commerciale. Les créateurs n’en tirent aucun revenu. Le Jeu ne contient ni publicité ni achat avec de l’argent réel. Les cristaux, skins, personnages et tous les autres objets du jeu n’ont aucune valeur monétaire, ne peuvent pas être échangés contre de l’argent et ne confèrent aucun droit."], ["3. Propriété intellectuelle", "À la connaissance des créateurs, aucun contenu protégé appartenant à des tiers n’a été utilisé sciemment. Le nom, les personnages, les graphismes, les sons et les textes ont été créés spécialement pour le Jeu. Toute ressemblance avec des œuvres, marques, jeux ou personnes existants est purement fortuite et involontaire. Les polices utilisées (Unbounded et Manrope) sont sous licence SIL Open Font License. Si vous estimez qu’une partie du Jeu porte atteinte à vos droits, veuillez contacter les créateurs ; le contenu concerné sera examiné et, si cela est justifié, retiré sans délai. Cette notification constitue la première étape convenue avant toute autre démarche."], ["4. Fourni « tel quel »", "Le Jeu est fourni « tel quel » et « selon disponibilité », sans garantie ni condition d’aucune sorte, expresse ou implicite, y compris, sans s’y limiter, les garanties de qualité marchande, d’adéquation à un usage particulier, d’exactitude, de disponibilité, de compatibilité, de sécurité et d’absence de contrefaçon. Les créateurs ne garantissent pas que le Jeu fonctionnera sans interruption, sans erreur ou sans élément nuisible, ni que la progression ou les données seront conservées."], ["5. Limitation de responsabilité", "Dans toute la mesure permise par le droit applicable, les créateurs, contributeurs et toute personne impliquée dans le Jeu ne sauraient être tenus responsables d’aucun dommage ni d’aucune perte, qu’ils soient directs, indirects, accessoires, spéciaux, consécutifs ou punitifs, y compris, sans s’y limiter, la perte de données ou de progression, les dommages aux appareils, le manque à gagner, la perte de temps ou tout autre préjudice, résultant de l’installation, de l’utilisation ou de l’impossibilité d’utiliser le Jeu, ou en lien avec celles-ci, quel que soit le fondement juridique, même s’ils ont été avertis de la possibilité de tels dommages. Lorsque la responsabilité ne peut être entièrement exclue par la loi, elle est limitée au minimum autorisé."], ["6. Utilisation à vos risques", "Vous installez et utilisez le Jeu entièrement à vos propres risques et êtes seul responsable de votre appareil et de l’usage que vous faites du Jeu. Jouez de manière responsable et faites des pauses régulières. Ne jouez pas dans des situations qui exigent votre attention, par exemple en conduisant ou en traversant la rue. Le Jeu contient des effets lumineux mouvants et clignotants ; si vous y êtes sensible (par exemple en cas d’épilepsie photosensible), consultez un médecin avant de jouer. Les mineurs ne doivent jouer qu’avec l’autorisation d’un parent ou tuteur."], ["7. Acceptation", "En téléchargeant, en installant, en ouvrant ou en jouant au Jeu, vous déclarez avoir lu, compris et accepté sans réserve les présentes conditions et le présent avertissement. Si vous n’êtes pas d’accord, n’utilisez pas le Jeu et supprimez-le de votre appareil."], ["8. Modifications", "Les créateurs peuvent modifier ces conditions à tout moment. La version en vigueur est toujours disponible dans le Jeu, sous Réglages. La poursuite de l’utilisation du Jeu après une modification vaut acceptation des conditions modifiées."], ["9. Droit impératif et divisibilité", "Aucune disposition des présentes conditions n’exclut ni ne limite une responsabilité ou un droit du consommateur qui ne peut être exclu ou limité en vertu du droit impératif applicable. Si une disposition est jugée nulle ou inapplicable, elle sera limitée au strict nécessaire et les autres dispositions resteront pleinement en vigueur."], ["10. Développeur et contact", "Glowdrift est développé et publié par Atomorph Labs (les « créateurs »). Pour toute question, réclamation ou notification, y compris en matière de propriété intellectuelle, contactez : atomorphlabs@gmail.com."]]}, "de": {"u": "Zuletzt aktualisiert: 2. Dezember 2026", "short": "Glowdrift wurde vollständig von künstlicher Intelligenz (KI) entworfen, programmiert und gesteuert – als nicht-kommerzielles Experiment. Es werden damit keine Einnahmen erzielt, und das Spiel wird „wie besehen“ ohne jede Gewährleistung bereitgestellt. Soweit gesetzlich zulässig, übernehmen die Macher keinerlei Haftung. Mit der Installation, dem Öffnen oder dem Spielen von Glowdrift bestätigst du, dass du die vollständigen Bedingungen und den Haftungsausschluss gelesen hast und akzeptierst.", "s": [["1. Ein KI-Experiment", "Glowdrift (das „Spiel“) wurde vollständig von künstlicher Intelligenz (KI) erdacht, entworfen, programmiert und gesteuert. Das Spiel ist ein Experiment, das ausschließlich untersuchen soll, wie schnell und wie gut KI ein Spiel erstellen kann. Die Inhalte wurden von KI erzeugt und können Fehler, Ungenauigkeiten oder unerwartetes Verhalten enthalten."], ["2. Nicht-kommerziell", "Das Spiel wird kostenlos und auf streng nicht-kommerzieller Grundlage angeboten. Die Macher erzielen damit keine Einnahmen. Das Spiel enthält keine Werbung und keine Käufe mit echtem Geld. Kristalle, Skins, Figuren und alle anderen Gegenstände im Spiel haben keinen Geldwert, können nicht gegen Geld eingetauscht werden und begründen keinerlei Ansprüche."], ["3. Geistiges Eigentum", "Nach bestem Wissen der Macher wurde kein geschütztes Material Dritter wissentlich verwendet. Name, Figuren, Grafiken, Klänge und Texte wurden eigens für das Spiel erstellt. Jede Ähnlichkeit mit bestehenden Werken, Marken, Spielen oder Personen ist rein zufällig und unbeabsichtigt. Die verwendeten Schriftarten (Unbounded und Manrope) stehen unter der SIL Open Font License. Wenn du der Ansicht bist, dass ein Teil des Spiels deine Rechte verletzt, wende dich bitte an die Macher; der betreffende Inhalt wird geprüft und, sofern berechtigt, unverzüglich entfernt. Eine solche Mitteilung ist der vereinbarte erste Schritt vor jeder weiteren Maßnahme."], ["4. Bereitstellung „wie besehen“", "Das Spiel wird „wie besehen“ und „wie verfügbar“ bereitgestellt, ohne ausdrückliche oder stillschweigende Gewährleistungen oder Zusicherungen jeglicher Art, einschließlich, aber nicht beschränkt auf Marktgängigkeit, Eignung für einen bestimmten Zweck, Richtigkeit, Verfügbarkeit, Kompatibilität, Sicherheit und Nichtverletzung von Rechten. Die Macher gewährleisten nicht, dass das Spiel ununterbrochen, fehlerfrei oder frei von schädlichen Bestandteilen funktioniert oder dass Spielstände und Daten erhalten bleiben."], ["5. Haftungsbeschränkung", "Soweit nach geltendem Recht zulässig, haften die Macher, Mitwirkenden und alle am Spiel beteiligten Personen nicht für Schäden oder Verluste jeglicher Art, ob direkt, indirekt, beiläufig, besonders, als Folgeschaden oder mit Strafcharakter, einschließlich, aber nicht beschränkt auf den Verlust von Daten oder Spielfortschritt, Schäden an Geräten, entgangenen Gewinn, Zeitverlust oder sonstige Nachteile, die sich aus der Installation, der Nutzung oder der Unmöglichkeit der Nutzung des Spiels ergeben oder damit zusammenhängen, gleich aus welchem Rechtsgrund, selbst wenn auf die Möglichkeit solcher Schäden hingewiesen wurde. Soweit die Haftung gesetzlich nicht vollständig ausgeschlossen werden kann, ist sie auf das gesetzlich zulässige Mindestmaß beschränkt."], ["6. Nutzung auf eigene Gefahr", "Du installierst und nutzt das Spiel vollständig auf eigene Gefahr und bist allein verantwortlich für dein Gerät und für die Art, wie du das Spiel nutzt. Spiele verantwortungsvoll und mache regelmäßig Pausen. Spiele nicht in Situationen, die deine Aufmerksamkeit erfordern, etwa beim Autofahren oder beim Überqueren der Straße. Das Spiel enthält bewegte und blinkende Lichteffekte; wenn du darauf empfindlich reagierst (zum Beispiel bei fotosensitiver Epilepsie), frage vor dem Spielen einen Arzt. Minderjährige dürfen nur mit Erlaubnis eines Elternteils oder Erziehungsberechtigten spielen."], ["7. Zustimmung", "Mit dem Herunterladen, Installieren, Öffnen oder Spielen des Spiels erklärst du, dass du diese Bedingungen und diesen Haftungsausschluss vollständig gelesen, verstanden und akzeptiert hast. Wenn du nicht einverstanden bist, nutze das Spiel nicht und entferne es von deinem Gerät."], ["8. Änderungen", "Die Macher können diese Bedingungen jederzeit ändern. Die aktuelle Fassung ist im Spiel stets unter Einstellungen verfügbar. Die weitere Nutzung des Spiels nach einer Änderung gilt als Zustimmung zu den geänderten Bedingungen."], ["9. Zwingendes Recht und Salvatorische Klausel", "Keine Bestimmung dieser Bedingungen schließt eine Haftung oder ein Verbraucherrecht aus oder beschränkt sie, soweit dies nach zwingend geltendem Recht nicht zulässig ist. Sollte eine Bestimmung unwirksam oder nicht durchsetzbar sein, wird sie auf das unbedingt erforderliche Maß beschränkt, und die übrigen Bestimmungen bleiben in vollem Umfang wirksam."], ["10. Entwickler und Kontakt", "Glowdrift wird von Atomorph Labs (die „Macher“) entwickelt und veröffentlicht. Für Fragen, Beschwerden oder Mitteilungen, auch zum geistigen Eigentum, wende dich an: atomorphlabs@gmail.com."]]}, "es": {"u": "Última actualización: 2 de diciembre de 2026", "short": "Glowdrift ha sido diseñado, programado y dirigido íntegramente por inteligencia artificial (IA) como un experimento sin fines comerciales. No genera ingresos y se ofrece «tal cual», sin ninguna garantía. En la máxima medida permitida por la ley, los creadores no asumen responsabilidad alguna. Al instalar, abrir o jugar a Glowdrift, confirmas que has leído y aceptas íntegramente los términos y el aviso legal.", "s": [["1. Un experimento de IA", "Glowdrift (el «Juego») ha sido ideado, diseñado, programado y dirigido íntegramente por inteligencia artificial (IA). El Juego es un experimento cuyo único fin es explorar con qué rapidez y con qué calidad puede una IA crear un juego. Su contenido ha sido generado por IA y puede contener errores, imprecisiones o comportamientos inesperados."], ["2. Sin fines comerciales", "El Juego se ofrece de forma gratuita y con carácter estrictamente no comercial. Los creadores no obtienen ingresos de él. El Juego no contiene publicidad ni compras con dinero real. Los cristales, skins, personajes y demás objetos del juego no tienen valor monetario, no pueden canjearse por dinero y no otorgan derecho alguno."], ["3. Propiedad intelectual", "Según el leal saber de los creadores, no se ha utilizado a sabiendas ningún material protegido de terceros. El nombre, los personajes, los gráficos, los sonidos y los textos se han creado específicamente para el Juego. Cualquier parecido con obras, marcas, juegos o personas existentes es pura coincidencia y no intencionado. Las fuentes utilizadas (Unbounded y Manrope) están bajo la licencia SIL Open Font License. Si consideras que alguna parte del Juego vulnera tus derechos, ponte en contacto con los creadores; el contenido afectado se revisará y, si está justificado, se retirará sin demora. Dicha notificación es el primer paso acordado antes de cualquier otra acción."], ["4. Ofrecido «tal cual»", "El Juego se ofrece «tal cual» y «según disponibilidad», sin garantías ni condiciones de ningún tipo, expresas o implícitas, incluidas, entre otras, las de comerciabilidad, idoneidad para un fin determinado, exactitud, disponibilidad, compatibilidad, seguridad y no infracción. Los creadores no garantizan que el Juego funcione sin interrupciones, sin errores o sin componentes dañinos, ni que se conserven el progreso o los datos."], ["5. Limitación de responsabilidad", "En la máxima medida permitida por la legislación aplicable, los creadores, colaboradores y cualquier persona relacionada con el Juego no serán responsables de ningún daño o pérdida, ya sea directo, indirecto, incidental, especial, consecuente o punitivo, incluidos, entre otros, la pérdida de datos o de progreso, los daños a dispositivos, el lucro cesante, la pérdida de tiempo o cualquier otro perjuicio derivado de la instalación, el uso o la imposibilidad de usar el Juego, o relacionado con ellos, cualquiera que sea el fundamento jurídico, incluso si se advirtió de la posibilidad de tales daños. Cuando la responsabilidad no pueda excluirse totalmente por ley, quedará limitada al mínimo permitido."], ["6. Uso bajo tu propio riesgo", "Instalas y utilizas el Juego totalmente bajo tu propio riesgo y eres el único responsable de tu dispositivo y del uso que haces del Juego. Juega de forma responsable y descansa con regularidad. No juegues en situaciones que requieran tu atención, como al conducir o al cruzar la calle. El Juego contiene efectos de luz en movimiento y destellos; si eres sensible a ellos (por ejemplo, epilepsia fotosensible), consulta a un médico antes de jugar. Los menores solo deben jugar con el permiso de un padre, madre o tutor."], ["7. Aceptación", "Al descargar, instalar, abrir o jugar al Juego, declaras que has leído, comprendido y aceptado íntegramente estos términos y este aviso legal. Si no estás de acuerdo, no utilices el Juego y elimínalo de tu dispositivo."], ["8. Cambios", "Los creadores pueden modificar estos términos en cualquier momento. La versión vigente está siempre disponible en el Juego, en Ajustes. El uso continuado del Juego tras una modificación implica la aceptación de los términos modificados."], ["9. Derecho imperativo y divisibilidad", "Nada de lo dispuesto en estos términos excluye ni limita ninguna responsabilidad o derecho del consumidor que no pueda excluirse o limitarse conforme al derecho imperativo aplicable. Si alguna disposición se considera nula o inaplicable, se limitará a lo estrictamente necesario y las demás disposiciones seguirán plenamente vigentes."], ["10. Desarrollador y contacto", "Glowdrift es desarrollado y publicado por Atomorph Labs (los «creadores»). Para preguntas, reclamaciones o notificaciones, incluidas las relativas a la propiedad intelectual, escribe a: atomorphlabs@gmail.com."]]}, "pt": {"u": "Última atualização: 2 de dezembro de 2026", "short": "Glowdrift foi inteiramente concebido, programado e dirigido por inteligência artificial (IA), como uma experiência sem fins comerciais. Não gera receitas e é fornecido «tal como está», sem qualquer garantia. Na máxima medida permitida por lei, os criadores não assumem qualquer responsabilidade. Ao instalar, abrir ou jogar Glowdrift, você confirma que leu e aceita integralmente os termos e o aviso legal.", "s": [["1. Uma experiência de IA", "Glowdrift (o «Jogo») foi idealizado, concebido, programado e dirigido inteiramente por inteligência artificial (IA). O Jogo é uma experiência destinada exclusivamente a explorar com que rapidez e com que qualidade uma IA consegue criar um jogo. O seu conteúdo foi gerado por IA e pode conter erros, imprecisões ou comportamentos inesperados."], ["2. Sem fins comerciais", "O Jogo é oferecido gratuitamente e numa base estritamente não comercial. Os criadores não obtêm qualquer receita com ele. O Jogo não contém publicidade nem compras com dinheiro real. Cristais, skins, personagens e todos os outros itens do jogo não têm valor monetário, não podem ser trocados por dinheiro e não conferem qualquer direito."], ["3. Propriedade intelectual", "Tanto quanto é do conhecimento dos criadores, nenhum material protegido de terceiros foi utilizado de forma consciente. O nome, as personagens, os gráficos, os sons e os textos foram criados especificamente para o Jogo. Qualquer semelhança com obras, marcas, jogos ou pessoas existentes é pura coincidência e não intencional. As fontes utilizadas (Unbounded e Manrope) estão licenciadas sob a SIL Open Font License. Se considerar que alguma parte do Jogo viola os seus direitos, contacte os criadores; o conteúdo em causa será analisado e, se justificado, removido sem demora. Essa notificação é o primeiro passo acordado antes de qualquer outra ação."], ["4. Fornecido «tal como está»", "O Jogo é fornecido «tal como está» e «conforme disponível», sem garantias ou condições de qualquer tipo, expressas ou implícitas, incluindo, entre outras, garantias de comerciabilidade, adequação a um fim específico, exatidão, disponibilidade, compatibilidade, segurança e não violação. Os criadores não garantem que o Jogo funcione sem interrupções, sem erros ou sem componentes nocivos, nem que o progresso ou os dados sejam preservados."], ["5. Limitação de responsabilidade", "Na máxima medida permitida pela lei aplicável, os criadores, colaboradores e qualquer pessoa envolvida no Jogo não serão responsáveis por quaisquer danos ou perdas, sejam diretos, indiretos, incidentais, especiais, consequenciais ou punitivos, incluindo, entre outros, a perda de dados ou de progresso, danos a dispositivos, lucros cessantes, perda de tempo ou qualquer outro prejuízo decorrente ou relacionado com a instalação, a utilização ou a impossibilidade de utilização do Jogo, qualquer que seja o fundamento jurídico, mesmo que tenham sido avisados da possibilidade de tais danos. Quando a responsabilidade não puder ser totalmente excluída por lei, fica limitada ao mínimo permitido."], ["6. Utilização por sua conta e risco", "Você instala e utiliza o Jogo inteiramente por sua conta e risco e é o único responsável pelo seu dispositivo e pela forma como utiliza o Jogo. Jogue de forma responsável e faça pausas regulares. Não jogue em situações que exijam a sua atenção, como ao conduzir ou ao atravessar a rua. O Jogo contém efeitos de luz em movimento e intermitentes; se for sensível a eles (por exemplo, epilepsia fotossensível), consulte um médico antes de jogar. Menores só devem jogar com a autorização de um dos pais ou de um tutor."], ["7. Aceitação", "Ao descarregar, instalar, abrir ou jogar o Jogo, você declara que leu, compreendeu e aceitou integralmente estes termos e este aviso legal. Se não concordar, não utilize o Jogo e remova-o do seu dispositivo."], ["8. Alterações", "Os criadores podem alterar estes termos a qualquer momento. A versão em vigor está sempre disponível no Jogo, em Ajustes. A utilização continuada do Jogo após uma alteração implica a aceitação dos termos alterados."], ["9. Direito imperativo e divisibilidade", "Nada nestes termos exclui ou limita qualquer responsabilidade ou direito do consumidor que não possa ser excluído ou limitado ao abrigo do direito imperativo aplicável. Se alguma disposição for considerada inválida ou inexequível, será limitada ao estritamente necessário e as restantes disposições manter-se-ão plenamente em vigor."], ["10. Desenvolvedor e contacto", "Glowdrift é desenvolvido e publicado pela Atomorph Labs (os «criadores»). Para questões, reclamações ou notificações, incluindo sobre propriedade intelectual, contacte: atomorphlabs@gmail.com."]]}};
+Object.assign(I18N.en,{"tTitle": "Terms & Disclaimer", "tGate": "Before you play", "tAgree": "I agree", "tReadFull": "Read the full terms", "tLegal": "Terms & disclaimer"});Object.assign(I18N.nl,{"tTitle": "Voorwaarden & disclaimer", "tGate": "Voor je begint", "tAgree": "Ik ga akkoord", "tReadFull": "Lees de volledige voorwaarden", "tLegal": "Voorwaarden & disclaimer"});Object.assign(I18N.fr,{"tTitle": "Conditions et avertissement", "tGate": "Avant de jouer", "tAgree": "J’accepte", "tReadFull": "Lire les conditions complètes", "tLegal": "Conditions et avertissement"});Object.assign(I18N.de,{"tTitle": "Bedingungen & Haftungsausschluss", "tGate": "Bevor du spielst", "tAgree": "Ich stimme zu", "tReadFull": "Vollständige Bedingungen lesen", "tLegal": "Bedingungen & Haftungsausschluss"});Object.assign(I18N.es,{"tTitle": "Términos y aviso legal", "tGate": "Antes de jugar", "tAgree": "Acepto", "tReadFull": "Leer los términos completos", "tLegal": "Términos y aviso legal"});Object.assign(I18N.pt,{"tTitle": "Termos e aviso legal", "tGate": "Antes de jogar", "tAgree": "Eu aceito", "tReadFull": "Ler os termos completos", "tLegal": "Termos e aviso legal"});
+function tr(k,v){const L=I18N[(typeof S!=='undefined'&&S&&S.lang)||'en']||I18N.en;let s=L[k];if(s==null)s=I18N.en[k];if(s==null)return k;return v?s.replace(/\{(\w+)\}/g,(_,x)=>v[x]!=null?v[x]:''):s}
+
+const $=s=>document.querySelector(s);
+const app=$('#app'), cvs=$('#game'); let ctx=cvs.getContext('2d');
+const hudPower=document.getElementById('hudPower');
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+
+/* ---------- Data ---------- */
+/* later:true = parked for a future release (hidden in the shop unless already owned) */
+const SKINS=[
+  {id:'lumen', name:'Nevel', c:'#6cf2ff', c2:'#b48cff', cost:0},
+  {id:'ember', name:'Pompoen', c:'#ffb35c', c2:'#ff5c8a', cost:60},
+  {id:'orchid',name:'Lila',c:'#ff7ce0', c2:'#8f7cff', cost:120,later:true},
+  {id:'mint',  name:'Munt',  c:'#7dffc4', c2:'#4fd2ff', cost:200,later:true},
+  {id:'solar', name:'Maanlicht', c:'#ffd27a', c2:'#ff8a5c', cost:350,later:true},
+  {id:'void',  name:'Schim',  c:'#ffffff', c2:'#7a5cff', cost:600,later:true},
+  {id:'aurora',name:'Aurora',c:'#7dffc4', c2:'#ff7ce0', cost:0, box:true, rar:'r'},
+  {id:'stardust',name:'Sterrenstof',c:'#ffe9a8',c2:'#6c8cff',cost:0,box:true,acc:'star',rar:'e'},
+  {id:'kers',name:'Kers',c:'#ff8fa3',c2:'#e0245e',cost:80,acc:'leaf'},
+  {id:'lavendel',name:'Lavendel',c:'#d4b8ff',c2:'#8a5cff',cost:100,acc:'bow',later:true},
+  {id:'citroen',name:'Citroen',c:'#fff27a',c2:'#ffb800',cost:120,acc:'flower',later:true},
+  {id:'zee',name:'Zeeschuim',c:'#9be7ff',c2:'#2d6cff',cost:150,acc:'shades'},
+  {id:'feest',name:'Feestje',c:'#ffd1f0',c2:'#ff5cc8',cost:180,acc:'party',later:true},
+  {id:'bos',name:'Bosgeest',c:'#b6ff9c',c2:'#2fa86b',cost:220,acc:'leaf',later:true},
+  {id:'poes',name:'Spookpoes',c:'#e9e4ff',c2:'#6b5cff',cost:250,acc:'ears'},
+  {id:'duivel',name:'Duiveltje',c:'#ff9a8a',c2:'#d6283b',cost:280,acc:'horns'},
+  {id:'engel',name:'Engeltje',c:'#ffffff',c2:'#ffcf5c',cost:320,acc:'halo',later:true},
+  {id:'heks',name:'Heksje',c:'#c9a8ff',c2:'#4b2f9e',cost:360,acc:'witch'},
+  {id:'robo',name:'Robo',c:'#c8f4ff',c2:'#6c8cff',cost:400,acc:'antenna'},
+  {id:'meneer',name:'Meneer',c:'#e6e6f0',c2:'#7c7ca8',cost:450,acc:'tophat'},
+  {id:'ster',name:'Sterretje',c:'#fff4c2',c2:'#ff9f43',cost:500,acc:'star',later:true},
+  {id:'zuurstok',name:'Zuurstok',c:'#ffdcdc',c2:'#ff4d6d',cost:550,acc:'bow',later:true},
+  {id:'diepzee',name:'Diepzee',c:'#7af0ff',c2:'#0f4c81',cost:600,acc:'shades',later:true},
+  {id:'vuurvlieg',name:'Vuurvlieg',c:'#ffcf5c',c2:'#ff3d00',cost:700,acc:'antenna',later:true},
+  {id:'nachtuil',name:'Nachtuil',c:'#a3a8d4',c2:'#1e1b4b',cost:800,acc:'ears',later:true},
+  {id:'roos',name:'Rozenblad',c:'#ffc2d6',c2:'#ff4f8b',cost:900,acc:'flower',later:true},
+  {id:'koning',name:'Koning',c:'#ffe9a8',c2:'#ffb800',cost:1000,acc:'crown',lvl:10},
+  {id:'kosmos',name:'Kosmos',c:'#9effe0',c2:'#7a5cff',cost:1500,acc:'halo',lvl:15,later:true},
+  {id:'neon',name:'Neon',c:'#7dfcff',c2:'#ff3df2',cost:0,box:true,acc:'headphones',rar:'r'},
+  {id:'bunny',name:'Konijntje',c:'#fff0f6',c2:'#ff8fc0',cost:0,box:true,acc:'bunny',rar:'r'},
+  {id:'vlok',name:'Sneeuwvlok',c:'#e8f6ff',c2:'#6fa8ff',cost:0,box:true,acc:'beanie',rar:'r'},
+  {id:'kauwgom',name:'Kauwgom',c:'#ffc8ec',c2:'#ff5fc8',cost:0,box:true,acc:'flower',rar:'r'},
+  {id:'mango',name:'Mango',c:'#ffd36b',c2:'#ff7a3d',cost:0,box:true,acc:'leaf',rar:'r'},
+  {id:'dj',name:'DJ Spook',c:'#b8a6ff',c2:'#3a1f8f',cost:0,box:true,acc:'headphones',rar:'e'},
+  {id:'ninja',name:'Ninja',c:'#8a90b8',c2:'#1c1f3d',cost:0,box:true,acc:'mask',rar:'e'},
+  {id:'piraat',name:'Piraat',c:'#f2e6d0',c2:'#a33b2b',cost:0,box:true,acc:'patch',rar:'e'},
+  {id:'ijs',name:'IJskristal',c:'#d6fbff',c2:'#3fa8ff',cost:0,box:true,acc:'orbit',rar:'e'},
+  {id:'lava',name:'Lava',c:'#ffb36b',c2:'#e01e00',cost:0,box:true,acc:'flame',rar:'e'},
+  {id:'prisma',name:'Prisma',c:'#ff8af0',c2:'#7a5cff',cost:0,box:true,acc:'halo',rar:'l'},
+  {id:'melkweg',name:'Melkweg',c:'#a98bff',c2:'#2a1a7a',cost:0,box:true,acc:'orbit',rar:'l'},
+  {id:'spookkoning',name:'Spookkoning',c:'#fffaf0',c2:'#ffb800',cost:0,box:true,acc:'crown',rar:'l'},
+  {id:'eclips',name:'Eclips',c:'#ffc27a',c2:'#5a2bd6',cost:0,box:true,acc:'flame',rar:'l'},
+];
+/* animated colours for legendary skins */
+function hslHex(h,s,l){s/=100;l/=100;const k=n=>(n+h/30)%12,a=s*Math.min(l,1-l),f=n=>Math.round(255*(l-a*Math.max(-1,Math.min(k(n)-3,9-k(n),1)))).toString(16).padStart(2,'0');return'#'+f(0)+f(8)+f(4)}
+{const pr=SKINS.find(x=>x.id==='prisma');Object.defineProperty(pr,'c',{get:()=>hslHex((t*70)%360,100,76)});Object.defineProperty(pr,'c2',{get:()=>hslHex((t*70+70)%360,95,60)});
+ const gx=SKINS.find(x=>x.id==='melkweg');Object.defineProperty(gx,'c',{get:()=>hslHex(250+Math.sin(t*1.5)*40,100,78)});}
+const RAR={r:{w:70,col:'#6cc8ff'},e:{w:24,col:'#c08cff'},l:{w:6,col:'#ffd27a'}};
+const MEDALS=[{min:100,name:'Diamant',c:'#bff6ff'},{min:50,name:'Robijn',c:'#ff6d8f'},{min:25,name:'Saffier',c:'#7aa8ff'},{min:10,name:'Kwarts',c:'#e9dcff'}];
+const POOL=[
+  {k:'score', t:n=>`Haal ${n} punten in één run`, v:[8,12,18,25], mode:'max'},
+  {k:'shards',t:n=>`Verzamel ${n} kristallen`, v:[10,20,35], mode:'sum'},
+  {k:'perfect',t:n=>`${n} perfecte passages`, v:[5,10,18], mode:'sum'},
+  {k:'runs',  t:n=>`Speel ${n} runs`, v:[5,8,12], mode:'sum'},
+  {k:'combo', t:n=>`Perfect-reeks van ${n}`, v:[3,4,6], mode:'max'},
+  {k:'near',  t:n=>`${n}× rakelings langs een poort`, v:[3,6,10], mode:'sum'},
+];
+const KEY='luma.glide.v1';
+const dayStr=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const today=()=>dayStr(new Date());
+const yesterday=()=>{const d=new Date();d.setDate(d.getDate()-1);return dayStr(d)};
+function fresh(){return{best:0,runs:[],total:0,bank:0,earned:0,perfects:0,nears:0,playMs:0,xp:0,skins:['lumen'],skin:'lumen',char:'spook',lang:'en',sound:true,streak:{last:null,count:0,max:0},causes:{top:0,bottom:0,ground:0},daily:null,boxes:0,chal:null,ach:{},login:null,boxOpened:0,maxCombo:0,maxBroken:0,dailyRuns:0}}
+let S;
+try{S=Object.assign(fresh(),JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){S=fresh()}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+const xpFor=l=>Math.round(120*Math.pow(l,1.35));
+function levelInfo(xp){let l=1,x=xp;while(x>=xpFor(l)){x-=xpFor(l);l++}return{l,cur:x,need:xpFor(l)}}
+function rng(seed){return()=>{seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function ensureDaily(){
+  const d=today(); if(S.daily&&S.daily.date===d) return;
+  const r=rng([...d].reduce((a,c)=>a*31+c.charCodeAt(0)|0,7));
+  const idx=POOL.map((_,i)=>i); for(let i=idx.length-1;i>0;i--){const j=Math.floor(r()*(i+1));[idx[i],idx[j]]=[idx[j],idx[i]]}
+  S.daily={date:d,m:idx.slice(0,3).map(i=>{const p=POOL[i];return{k:p.k,n:p.v[Math.floor(r()*p.v.length)],p:0,done:false}})};
+  save();
+}
+const skin=()=>SKINS.find(s=>s.id===S.skin)||SKINS[0];
+
+/* ---------- Audio + haptics ---------- */
+let AC=null, master=null;
+function ensureAudio(){
+  if(AC){if(AC.state==='suspended')AC.resume();return}
+  try{AC=new (window.AudioContext||window.webkitAudioContext)();master=AC.createGain();master.gain.value=.55;master.connect(AC.destination)}catch(e){AC=null}
+}
+function tone(f1,f2,dur,type='sine',vol=.15,delay=0){
+  if(!AC||!S.sound)return;
+  const t0=AC.currentTime+delay,o=AC.createOscillator(),g=AC.createGain();
+  o.type=type;o.frequency.setValueAtTime(f1,t0);if(f2)o.frequency.exponentialRampToValueAtTime(f2,t0+dur);
+  g.gain.setValueAtTime(.0001,t0);g.gain.exponentialRampToValueAtTime(vol,t0+.012);g.gain.exponentialRampToValueAtTime(.0001,t0+dur);
+  o.connect(g).connect(master);o.start(t0);o.stop(t0+dur+.03);
+}
+function noise(dur,vol){
+  if(!AC||!S.sound)return;
+  const len=Math.floor(AC.sampleRate*dur),b=AC.createBuffer(1,len,AC.sampleRate),d=b.getChannelData(0);
+  for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*(1-i/len);
+  const s=AC.createBufferSource(),f=AC.createBiquadFilter(),g=AC.createGain();
+  f.type='lowpass';f.frequency.setValueAtTime(2400,AC.currentTime);f.frequency.exponentialRampToValueAtTime(200,AC.currentTime+dur);
+  g.gain.value=vol;s.buffer=b;s.connect(f).connect(g).connect(master);s.start();
+}
+const SFX={
+  flap:()=>tone(380,620,.09,'sine',.1),
+  score:()=>tone(880,1180,.07,'triangle',.06),
+  perfect:c=>{const b=620*Math.pow(1.0595,Math.min(c,14)*2);tone(b,b*1.5,.12,'triangle',.11);tone(b*1.5,b*2,.16,'sine',.07,.06)},
+  shard:()=>{tone(1500,2100,.06,'sine',.06);tone(2100,2600,.06,'sine',.04,.04)},
+  near:()=>tone(260,880,.16,'sawtooth',.035),
+  hit:()=>{noise(.4,.35);tone(220,45,.45,'sawtooth',.12)},
+  shield:()=>tone(500,1500,.25,'sine',.1),
+  rec:()=>[523,659,784,1046].forEach((f,i)=>tone(f,null,.2,'triangle',.09,i*.08)),
+};
+function buzz(p){try{if(window.GlowNative&&GlowNative.buzz(p))return;navigator.vibrate&&navigator.vibrate(p)}catch(e){}}
+
+/* ---------- World ---------- */
+const H=800, GROUND=72, GRAV=2250, FLAP=-610, SPACING=290, GATE_W=84;
+let W=400, scale=1;
+const bird={x:120,y:330,vy:0,r:15,rot:0,flap:0,shield:false,inv:0};
+let state='menu', t=0, worldX=0, speed=0, shake=0, flash=0, slow=1, deathT=0, overAt=0;
+let gates=[], picks=[], parts=[], texts=[], trail=[], run=null;
+let nearSlow=0, offerAt=0, power=null, lastMode='free', lastResult=null;
+const CONT_COST=30;
+const PWN={magnet:['Magneet','#ffb09a'],phase:['Spookmodus','#d9c8ff'],invinc:['Onkwetsbaar','#ffd27a']};
+const RB=['#ff7ce0','#ffd27a','#6cf2ff','#7dffc4'];
+const ZONES=[{min:0,name:'Maanmist'},{min:25,name:'Kristalgrot',tint:'108,242,255',col:'#6cf2ff'},{min:50,name:'Roze nevel',tint:'255,124,224',col:'#ff7ce0'},{min:75,name:'Gouden sterrenzee',tint:'255,210,122',col:'#ffd27a'},{min:100,name:'Kosmos',tint:'150,110,255',col:'#b48cff'}];
+const zoneOf=sc=>ZONES.slice().reverse().find(z=>sc>=z.min);
+const ACH=[
+ {id:'first',n:'Eerste vlucht',d:'Speel je eerste run',r:25,p:()=>[S.total,1]},
+ {id:'s10',n:'Kwarts',d:'Haal 10 punten in één run',r:25,p:()=>[S.best,10]},
+ {id:'s25',n:'Saffier',d:'Haal 25 punten in één run',r:50,p:()=>[S.best,25]},
+ {id:'s50',n:'Robijn',d:'Haal 50 punten in één run',r:100,p:()=>[S.best,50]},
+ {id:'s100',n:'Diamant',d:'Haal 100 punten in één run',r:200,p:()=>[S.best,100]},
+ {id:'combo5',n:'Scherpschutter',d:'Haal een perfect-reeks van 5',r:50,p:()=>[S.maxCombo||0,5]},
+ {id:'near20',n:'Durfal',d:'Scheer 20× rakelings langs een poort',r:50,p:()=>[S.nears,20]},
+ {id:'smash',n:'Onstuitbaar',d:'Breek 5 poorten in één run',r:60,p:()=>[S.maxBroken||0,5]},
+ {id:'runs50',n:'Volhouder',d:'Speel 50 runs',r:75,p:()=>[S.total,50]},
+ {id:'streak3',n:'Trouwe geest',d:'Speel 3 dagen op rij',r:50,p:()=>[S.streak.max,3]},
+ {id:'streak7',n:'Spookweek',d:'Speel 7 dagen op rij',r:150,p:()=>[S.streak.max,7]},
+ {id:'skins5',n:'Verzamelaar',d:'Bezit 5 skins',r:75,p:()=>[S.skins.length,5]},
+ {id:'skins15',n:'Garderobe',d:'Bezit 15 skins',r:200,p:()=>[S.skins.length,15]},
+ {id:'daily5',n:'Dagjesmens',d:'Speel 5 dagelijkse uitdagingen',r:50,p:()=>[S.dailyRuns||0,5]},
+ {id:'box3',n:'Schatzoeker',d:'Open 3 mysteriekistjes',r:50,p:()=>[S.boxOpened||0,3]},
+ {id:'lvl10',n:'Ervaren spook',d:'Bereik level 10',r:150,p:()=>[levelInfo(S.xp).l,10]},
+];
+function checkAch(){const out=[];S.ach=S.ach||{};for(const a of ACH){if(S.ach[a.id])continue;const[v,n]=a.p();if(v>=n){S.ach[a.id]=Date.now();S.bank+=a.r;out.push(tr('tAch',{a:a.n,r:a.r}))}}if(out.length)save();return out}
+function toasts(list,delay=300){list.forEach((m,i)=>setTimeout(()=>toast(m),delay+i*2700))}
+const stars=Array.from({length:110},()=>({x:Math.random(),y:Math.random()*0.72,s:Math.random()*1.6+.3,z:Math.random()*.8+.2,p:Math.random()*6.28}));
+let skyGrad, groundGrad;
+
+let menuY=H*.45;
+function placeMenuBird(){const cs=document.getElementById('charSpace');if(!cs)return;const a=app.getBoundingClientRect(),r=cs.getBoundingClientRect();if(!r.height)return;menuY=(r.top+r.height/2-a.top)/a.height*H}
+function resize(){
+  const r=app.getBoundingClientRect(), dpr=Math.min(window.devicePixelRatio||1,2);
+  cvs.width=Math.max(1,Math.round(r.width*dpr)); cvs.height=Math.max(1,Math.round(r.height*dpr));
+  scale=cvs.height/H; W=cvs.width/scale; bird.x=Math.min(W*0.3,150);
+  skyGrad=ctx.createLinearGradient(0,0,0,H);
+  skyGrad.addColorStop(0,'#060719');skyGrad.addColorStop(.45,'#120f3a');skyGrad.addColorStop(.85,'#2a1552');skyGrad.addColorStop(1,'#3a1a5c');
+  groundGrad=ctx.createLinearGradient(0,H-GROUND,0,H);
+  groundGrad.addColorStop(0,'#1a1046');groundGrad.addColorStop(1,'#07081a');
+}
+window.addEventListener('resize',resize);
+
+function hexA(hex,a){const n=parseInt(hex.slice(1),16);return`rgba(${n>>16},${n>>8&255},${n&255},${a})`}
+function circRect(cx,cy,r,x,y,w,h){const nx=clamp(cx,x,x+w),ny=clamp(cy,y,y+h);return (cx-nx)**2+(cy-ny)**2<r*r}
+function burst(x,y,n,col,spd=280,size=3){for(let i=0;i<n;i++){const a=Math.random()*6.283,v=spd*(.3+Math.random());parts.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,life:0,max:.5+Math.random()*.6,size:size*(.5+Math.random()),col})}}
+function float(x,y,txt,col,size=18){texts.push({x,y,txt,col,size,life:0})}
+
+/* ---------- Run lifecycle ---------- */
+function startRun(mode){
+  ensureAudio(); ensureDaily(); mode=mode||'free'; lastMode=mode;
+  state='play'; gates=[]; picks=[]; texts=[]; trail=[]; parts=[]; power=null; nearSlow=0;
+  bird.x=Math.min(W*.3,150); bird.y=H*.42; bird.vy=0; bird.rot=0; bird.shield=false; bird.inv=0;
+  let rand=Math.random;
+  if(mode==='daily'){const d=today();rand=rng([...('luma-'+d)].reduce((a,c)=>a*31+c.charCodeAt(0)|0,11));if(!S.chal||S.chal.date!==d)S.chal={date:d,best:0,tries:0};S.chal.tries++;save()}
+  run={mode,rand,rt:0,score:0,shards:0,perfect:0,combo:0,maxCombo:0,near:0,start:performance.now(),gateN:0,cause:'ground',record:mode==='daily'?S.chal.best:S.best,continued:false,recHit:false};
+  speed=195; slow=1; worldX=0;
+  spawnGate(W+80);
+  document.querySelectorAll('.sheet').forEach(x=>x.hidden=true);
+  show(null); $('#hud').hidden=false; $('#hudMode').hidden=mode!=='daily'; hudPower.hidden=true; updateHud(); flap();
+  const tip=$('#hudTip'); if(S.total<2){tip.textContent=tr('tipTap');tip.hidden=false}else tip.hidden=true;
+}
+function curSpeed(){const s=run.score;return s<10?195+3.5*s:230+140*clamp((s-10)/60,0,1)}
+function spawnGate(x){
+  const R=run.rand, n=run.gateN;
+  const f=clamp((n-10)/60,0,1), warm=Math.max(0,10-n)*4.5, gap=235-75*f+warm;
+  const minY=105+gap/2, maxY=H-GROUND-55-gap/2;
+  const prev=gates.length?gates[gates.length-1].base:H*.45;
+  const y=clamp(prev+(R()*2-1)*(n<10?110:150+110*f),minY,maxY);
+  run.gateN++;
+  const amp=(run.gateN>18&&R()<.22+.35*f)?18+32*f:0;
+  const g={x,w:GATE_W,base:y,y,gap,amp,ph:R()*6.28,sp:1.3+R()*.9,n:run.gateN,passed:false,exited:false,minEdge:99,rec:false};
+  gates.push(g);
+  if(run.gateN>=6&&run.gateN%8===0){const kinds=['shield','magnet','phase','star','star'];picks.push({kind:kinds[Math.floor(R()*5)],gate:g,off:0,taken:false})}
+  else if(R()<.55) picks.push({kind:'shard',gate:g,off:(R()*2-1)*gap*.3,taken:false});
+  if(gates.length>1&&R()<.4){const p=gates[gates.length-2];picks.push({kind:'shard',x:x-SPACING/2+GATE_W/2,y:(p.base+y)/2,taken:false})}
+}
+function flap(){
+  bird.vy=FLAP; bird.flap=1; SFX.flap(); buzz(6);
+  burst(bird.x-8,bird.y+6,4,skin().c2,120,2.2);
+}
+function die(cause){
+  if(state!=='play')return;
+  run.cause=cause; state='dying'; deathT=0; slow=.2; shake=16; flash=1; nearSlow=0; power=null;
+  burst(bird.x,bird.y,46,skin().c,420,3.6); burst(bird.x,bird.y,20,'#ffffff',260,2);
+  SFX.hit(); buzz([35,40,70]); bird.vy=-240;
+  $('#hudCombo').classList.add('off'); hudPower.hidden=true; $('#hudTip').hidden=true;
+}
+function canContinue(){return run.mode!=='daily'&&!run.continued&&run.score>=3&&(S.bank+run.shards)>=CONT_COST}
+function afterDeath(){
+  if(!canContinue()){endRun(false);return}
+  state='offer'; offerAt=performance.now();
+  $('#offerSub').innerHTML=tr('offerSub',{n:'<b>'+run.score+'</b>'}); $('#offerCost').textContent=CONT_COST;
+  const ring=$('#offerRing'); ring.classList.remove('run'); void ring.getBoundingClientRect(); ring.classList.add('run');
+  $('#hud').hidden=true; show('offer');
+}
+function revive(){
+  if(state!=='offer')return;
+  let pay=CONT_COST; const fromRun=Math.min(run.shards,pay); run.shards-=fromRun; pay-=fromRun; S.bank-=pay; save();
+  run.continued=true; run.combo=0;
+  gates=gates.filter(g=>g.x>bird.x+230||g.x+g.w<bird.x-bird.r-10);
+  picks=picks.filter(p=>!p.gate||gates.includes(p.gate));
+  bird.y=H*.42; bird.vy=-200; bird.inv=2.2; slow=1; state='play';
+  show(null); $('#hud').hidden=false; updateHud(); SFX.shield(); buzz(20);
+  burst(bird.x,bird.y,30,skin().c,300,3); float(bird.x+10,bird.y-44,tr('fAgain'),skin().c,16);
+}
+function endRun(quick){
+  state='over'; overAt=performance.now();
+  const dur=performance.now()-run.start, s=run.score, prevBest=run.record, isRec=s>prevBest;
+  S.best=Math.max(S.best,s);
+  if(run.mode==='daily'&&S.chal)S.chal.best=Math.max(S.chal.best,s);
+  S.total++; S.runs.push({s,p:run.perfect,c:run.shards,t:Date.now(),d:Math.round(dur),x:run.cause,m:run.mode==='daily'?'d':'f'});
+  if(S.runs.length>400)S.runs.shift();
+  S.bank+=run.shards; S.earned+=run.shards; S.perfects+=run.perfect; S.nears+=run.near; S.playMs+=dur; S.causes[run.cause]=(S.causes[run.cause]||0)+1;
+  const before=levelInfo(S.xp), gain=s*10+run.perfect*5+run.shards*2+5; S.xp+=gain; const after=levelInfo(S.xp); const lvGain=after.l-before.l; if(lvGain>0)S.bank+=20*lvGain;
+  const d=today(); if(S.streak.last!==d){S.streak.count=S.streak.last===yesterday()?S.streak.count+1:1;S.streak.last=d;S.streak.max=Math.max(S.streak.max,S.streak.count)}
+  ensureDaily(); const done=[];
+  const val={score:s,shards:run.shards,perfect:run.perfect,runs:1,combo:run.maxCombo,near:run.near};
+  for(const m of S.daily.m){const p=POOL.find(q=>q.k===m.k);if(m.done)continue;m.p=p.mode==='max'?Math.max(m.p,val[m.k]):m.p+val[m.k];if(m.p>=m.n){m.p=m.n;m.done=true;S.bank+=25;done.push(p.t(m.n))}}
+  let boxNew=false; if(S.total%5===0){S.boxes=(S.boxes||0)+1;boxNew=true}
+  S.maxCombo=Math.max(S.maxCombo||0,run.maxCombo); S.maxBroken=Math.max(S.maxBroken||0,run.broken||0); if(run.mode==='daily')S.dailyRuns=(S.dailyRuns||0)+1;
+  const achMsgs=checkAch();
+  save();
+  lastResult={s,prevBest,isRec,gain,before,after,mode:run.mode,perfect:run.perfect,shards:run.shards,maxCombo:run.maxCombo};
+  const msgs=done.map(txt=>tr('tMission',{m:txt})); if(boxNew)msgs.push(tr('tBoxEarned')); if(lvGain>0){msgs.unshift(tr('tLevel',{n:after.l,g:20*lvGain}));CHARS.filter(c=>c.lvl>before.l&&c.lvl<=after.l).forEach(c=>msgs.splice(1,0,tr('tNewChar',{c:c.name})))} msgs.push(...achMsgs);
+  msgs.forEach((m,i)=>setTimeout(()=>toast(m),300+i*2700));
+  $('#hud').hidden=true;
+  if(quick){startRun(run.mode);return}
+  if(isRec&&prevBest>0&&!run.recHit)SFX.rec();
+  renderOver(lastResult); show('over');
+}
+
+/* ---------- Update ---------- */
+function update(dt){
+  t+=dt;
+  shake=Math.max(0,shake-dt*40); flash=Math.max(0,flash-dt*2.4);
+  if(state==='play'||state==='dying'){
+    if(state==='dying'){deathT+=dt;slow+=(1-slow)*Math.min(1,dt*2.5);dt*=slow}
+    else if(nearSlow>0){nearSlow-=dt;dt*=.4}
+    stepPlay(dt);
+    if(state==='dying'&&deathT>.8)afterDeath();
+  }else if(state==='menu'){
+    worldX+=70*dt; bird.x=W/2; bird.y=menuY+Math.sin(t*2.4)*12; bird.rot=Math.sin(t*2.4+1)*.12; bird.flap=(Math.sin(t*9)+1)*.35;
+    trail.unshift({x:bird.x,y:bird.y}); trail.forEach(p=>p.x-=70*dt); trail.length=Math.min(trail.length,16);
+  }else if(state==='over'||state==='offer'){
+    worldX+=20*dt;
+    if(state==='offer'&&performance.now()-offerAt>5000)endRun(false);
+  }
+  for(const p of parts){p.life+=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=1-dt*2.2;p.vy=p.vy*(1-dt*2.2)+260*dt}
+  parts=parts.filter(p=>p.life<p.max);
+  for(const x of texts)x.life+=dt; texts=texts.filter(x=>x.life<1);
+}
+function addScore(n){
+  run.score+=n;
+  const tipEl=$('#hudTip'); if(!tipEl.hidden){if(run.score>=4)tipEl.hidden=true;else if(run.score>=1)tipEl.textContent=tr('tipAim')}
+  if(Math.floor(run.score/10)>Math.floor((run.score-n)/10)){
+    const m=Math.floor(run.score/10)*10; float(W/2,H*.3,m+'!','#ffffff',46); [0,.08,.16].forEach((d,i)=>tone(784*Math.pow(1.26,i),null,.16,'triangle',.07,d)); buzz([10,30,10]);
+    const z=zoneOf(run.score); if(z&&z.min===m&&m>0){float(W/2,H*.38,tr('fZone',{z:z.name.toUpperCase()}),z.col,20);flash=.5}
+  }
+  const sc=$('#hudScore'); sc.classList.add('pop'); setTimeout(()=>sc.classList.remove('pop'),110);
+  if(!run.recHit&&run.record>0&&run.score>run.record){run.recHit=true;float(bird.x,bird.y-74,run.mode==='daily'?tr('fNewDaily'):tr('fNewRec'),'#ffd27a',21);flash=.6;SFX.rec();buzz([20,30,20]);burst(bird.x,bird.y,40,'#ffd27a',360,3)}
+}
+function stepPlay(dt){
+  const alive=state==='play';
+  if(alive){run.rt+=dt;speed=curSpeed()*(power&&power.kind==='invinc'?1.3:1)}else speed*=1-Math.min(1,dt*3);
+  bird.vy=Math.min(bird.vy+GRAV*dt,920); bird.y+=bird.vy*dt;
+  if(bird.y<bird.r){bird.y=bird.r;bird.vy=Math.max(0,bird.vy)}
+  bird.rot+=(clamp(bird.vy/700,-.55,1.25)-bird.rot)*Math.min(1,dt*9);
+  bird.flap=Math.max(0,bird.flap-dt*4.5); bird.inv=Math.max(0,bird.inv-dt);
+  if(power&&alive){power.t-=dt;if(power.t<=0){if(power.kind!=='magnet')bird.inv=Math.max(bird.inv,.8);power=null}}
+  if(power){const q=PWN[power.kind];hudPower.hidden=false;hudPower.textContent=tr('pw_'+power.kind)+' '+power.t.toFixed(1)+' s';hudPower.style.color=q[1]}else if(!hudPower.hidden)hudPower.hidden=true;
+  if(alive&&S.char==='feniks'&&Math.random()<.45)parts.push({x:bird.x-14,y:bird.y+(Math.random()*10-5),vx:-90-Math.random()*60,vy:-20-Math.random()*40,life:0,max:.6,size:2.2,col:Math.random()<.5?'#ffd27a':'#ff7a3d'});
+  if(alive&&power&&power.kind==='invinc'&&Math.random()<.7)parts.push({x:bird.x-10,y:bird.y+(Math.random()*16-8),vx:-120-Math.random()*80,vy:(Math.random()-.5)*60,life:0,max:.5,size:2.6,col:RB[Math.floor(Math.random()*4)]});
+  worldX+=speed*dt;
+  const ground=H-GROUND;
+  if(bird.y+bird.r-3>=ground){bird.y=ground-bird.r+3;if(alive&&power&&power.kind==='invinc'){bird.vy=-560;shake=5;burst(bird.x,bird.y+12,14,'#ffd27a',200,2.5)}else if(alive)die('ground');else bird.vy=0}
+  for(const g of gates){g.x-=speed*dt;if(g.amp&&alive)g.y=g.base+Math.sin(run.rt*g.sp+g.ph)*g.amp}
+  const mag=alive&&power&&power.kind==='magnet';
+  for(const p of picks){
+    if(p.free){const dx=bird.x-p.x,dy=bird.y-p.y,d=Math.hypot(dx,dy)||1;p.x+=dx/d*640*dt;p.y+=dy/d*640*dt}
+    else if(p.gate){p.x=p.gate.x+p.gate.w/2;p.y=p.gate.y+p.off}else p.x-=speed*dt;
+    if(mag&&!p.free&&p.kind==='shard'&&Math.hypot(bird.x-p.x,bird.y-p.y)<190){p.free=true;p.gate=null}
+  }
+  trail.unshift({x:bird.x,y:bird.y}); trail.forEach(p=>p.x-=speed*dt); trail.length=Math.min(trail.length,18);
+  if(!alive)return;
+  const lastG=gates[gates.length-1]; if(!lastG||lastG.x<W+40-SPACING)spawnGate((lastG?lastG.x:W)+SPACING);
+  gates=gates.filter(g=>g.x+g.w>-40); picks=picks.filter(p=>!p.taken&&p.x>-40);
+  const phase=power&&power.kind==='phase', inv=power&&power.kind==='invinc', HB=bird.r-4;
+  for(const g of gates){
+    const topH=g.y-g.gap/2, botY=g.y+g.gap/2;
+    if(bird.x+bird.r>g.x&&bird.x-bird.r<g.x+g.w){
+      g.minEdge=Math.min(g.minEdge,(bird.y-bird.r)-topH,botY-(bird.y+bird.r));
+      if(bird.inv>0||phase||inv)g.ghosted=true;
+      if(inv&&!g.broken&&(circRect(bird.x,bird.y,bird.r+2,g.x,-300,g.w,topH+300)||circRect(bird.x,bird.y,bird.r+2,g.x,botY,g.w,H))){
+        g.broken=true; run.broken=(run.broken||0)+1; shake=Math.max(shake,7);
+        burst(g.x+g.w/2,bird.y,34,'#ffd27a',380,3.4); burst(g.x+g.w/2,bird.y,20,'#ffffff',260,2.2); noise(.18,.18); buzz(15); float(bird.x+10,bird.y-40,tr('fSmash'),'#ffd27a',18);
+      }
+      if(bird.inv<=0&&!phase&&!inv&&!g.broken){
+        const hitTop=circRect(bird.x,bird.y,HB,g.x,-300,g.w,topH+300);
+        const hitBot=!hitTop&&circRect(bird.x,bird.y,HB,g.x,botY,g.w,H);
+        if(hitTop||hitBot){
+          if(bird.shield){bird.shield=false;bird.inv=1.1;bird.vy=hitTop?120:-460;shake=8;burst(bird.x,bird.y,26,'#6cf2ff',300,3);SFX.shield();buzz(25);float(bird.x,bird.y-30,tr('fShieldBroken'),'#6cf2ff',15)}
+          else{die(hitTop?'top':'bottom');return}
+        }
+      }
+    }
+    if(!g.passed&&bird.x>g.x+g.w/2){
+      g.passed=true;
+      if(Math.abs(bird.y-g.y)<g.gap*.13){
+        run.perfect++; run.combo++; run.maxCombo=Math.max(run.maxCombo,run.combo); run.shards++;
+        float(bird.x+24,bird.y-50,run.combo>1?`PERFECT ×${run.combo}`:'PERFECT',skin().c,run.combo>2?20:17);
+        burst(g.x+g.w/2,g.y,14,skin().c,220,2.4); SFX.perfect(run.combo); buzz(14);
+      }else{run.combo=0;SFX.score()}
+      addScore(1); updateHud();
+    }
+    if(!g.exited&&g.x+g.w<bird.x-bird.r){
+      g.exited=true;
+      if(!g.ghosted&&g.minEdge<5&&g.minEdge>-5){
+        run.near++; nearSlow=.45; addScore(1);
+        float(bird.x,bird.y+42,tr('fNear'),'#ff9fc0',16); SFX.near(); buzz(20); shake=Math.max(shake,4); updateHud();
+      }
+    }
+  }
+  for(const p of picks){
+    if(p.taken)continue;
+    if((p.x-bird.x)**2+(p.y-bird.y)**2<(bird.r+15)**2){
+      p.taken=true;
+      if(p.kind==='shield'){bird.shield=true;SFX.shield();buzz(18);float(p.x,p.y-26,tr('fShield'),'#6cf2ff',17);burst(p.x,p.y,18,'#6cf2ff',220,2.5)}
+      else if(p.kind==='magnet'){power={kind:'magnet',t:8};SFX.shield();buzz(18);float(p.x,p.y-26,tr('fMagnet'),'#ffb09a',17);burst(p.x,p.y,18,'#ff9a7a',220,2.5)}
+      else if(p.kind==='star'){power={kind:'invinc',t:4.5,max:4.5};SFX.rec();buzz([15,30,15]);float(p.x,p.y-26,tr('fInvinc'),'#ffd27a',19);burst(p.x,p.y,30,'#ffd27a',300,3);flash=.4}
+      else if(p.kind==='phase'){power={kind:'phase',t:3.5};SFX.shield();buzz(18);float(p.x,p.y-26,tr('fPhase'),'#d9c8ff',17);burst(p.x,p.y,18,'#d9c8ff',220,2.5)}
+      else{const v=run.combo>=3?2:1;run.shards+=v;SFX.shard();float(p.x,p.y-24,`+${v} ✦`,'#bff6ff',15);burst(p.x,p.y,10,'#bff6ff',180,2)}
+      updateHud();
+    }
+  }
+}
+
+/* ---------- Render ---------- */
+function gateHue(g){return g.rec?42:(195+((g.n*5)%120))}
+function rr(x,y,w,h,r){ctx.beginPath();ctx.roundRect?ctx.roundRect(x,y,w,h,r):ctx.rect(x,y,w,h)}
+function ridge(x,seed,amp){return Math.sin(x*.0042+seed)*.5+Math.sin(x*.011+seed*2.1)*.3+Math.sin(x*.027+seed*3.3)*.2}
+function render(){
+  ctx.setTransform(scale,0,0,scale,0,0);
+  ctx.save();
+  if(shake>0)ctx.translate((Math.random()*2-1)*shake,(Math.random()*2-1)*shake);
+  ctx.fillStyle=skyGrad; ctx.fillRect(-30,-30,W+60,H+60);
+  const zn=run&&state!=='menu'?zoneOf(run.score):null; if(zn&&zn.tint){const zg=ctx.createLinearGradient(0,0,0,H);zg.addColorStop(0,`rgba(${zn.tint},0)`);zg.addColorStop(1,`rgba(${zn.tint},.24)`);ctx.fillStyle=zg;ctx.fillRect(-30,-30,W+60,H+60)}
+  // stars
+  for(const s of stars){const x=((s.x*W*1.2-worldX*s.z*.04)%(W*1.2)+W*1.2)%(W*1.2)-W*.1;const a=.35+.65*Math.abs(Math.sin(t*1.3+s.p));ctx.fillStyle=`rgba(220,230,255,${a*s.z})`;ctx.fillRect(x,s.y*H,s.s,s.s)}
+  // aurora ribbons
+  ctx.globalCompositeOperation='lighter';
+  const AUR=[[170,'108,242,255'],[120,'180,140,255'],[150,'255,124,224']];
+  AUR.forEach(([base,col],i)=>{
+    const gr=ctx.createLinearGradient(0,base+i*55-40,0,base+i*55+160);
+    gr.addColorStop(0,`rgba(${col},0)`);gr.addColorStop(.45,`rgba(${col},.13)`);gr.addColorStop(1,`rgba(${col},0)`);
+    ctx.fillStyle=gr;ctx.beginPath();
+    for(let x=-20;x<=W+20;x+=20){const y=base+i*55+Math.sin(x*.006+t*.25+i*2+worldX*.0003)*45+Math.sin(x*.015-t*.18+i)*18;x===-20?ctx.moveTo(x,y):ctx.lineTo(x,y)}
+    for(let x=W+20;x>=-20;x-=20){const y=base+i*55+150+Math.sin(x*.009+t*.2+i*3)*30;ctx.lineTo(x,y)}
+    ctx.fill();
+  });
+  ctx.globalCompositeOperation='source-over';
+  // ridges
+  [[.12,'#1c1446',150,1.3,H-GROUND-150],[.3,'#120d33',95,4.2,H-GROUND-60]].forEach(([par,col,amp,seed,base])=>{
+    ctx.fillStyle=col;ctx.beginPath();ctx.moveTo(-10,H);
+    for(let x=-10;x<=W+10;x+=14){ctx.lineTo(x,base-amp*(ridge(x+worldX*par,seed)*.5+.5))}
+    ctx.lineTo(W+10,H);ctx.fill();
+  });
+  if(run&&state!=='menu'){let k=0;for(const g of gates){if(g.passed){g.rec=false;continue}k++;g.rec=run.record>0&&run.score+k===run.record+1}}
+  // gates
+  for(const g of gates){
+    if(g.broken)continue;
+    const h=gateHue(g), topH=g.y-g.gap/2, botY=g.y+g.gap/2;
+    const gr=ctx.createLinearGradient(g.x,0,g.x+g.w,0);
+    gr.addColorStop(0,`hsla(${h},90%,70%,.14)`);gr.addColorStop(.35,`hsla(${h},95%,75%,.34)`);gr.addColorStop(1,`hsla(${h},90%,60%,.12)`);
+    ctx.fillStyle=gr; ctx.strokeStyle=`hsla(${h},95%,78%,.55)`; ctx.lineWidth=1.5;
+    rr(g.x,-30,g.w,topH+30,18);ctx.fill();ctx.stroke();
+    rr(g.x,botY,g.w,H-GROUND-botY+40,18);ctx.fill();ctx.stroke();
+    ctx.fillStyle=`hsla(${h},100%,90%,.18)`;ctx.fillRect(g.x+12,-30,3,topH+10);ctx.fillRect(g.x+12,botY+20,3,H-GROUND-botY);
+    ctx.shadowColor=`hsla(${h},100%,70%,1)`;ctx.shadowBlur=18;ctx.fillStyle=`hsla(${h},100%,82%,.95)`;
+    rr(g.x-5,topH-6,g.w+10,6,3);ctx.fill();rr(g.x-5,botY,g.w+10,6,3);ctx.fill();ctx.shadowBlur=0;
+    if(g.rec&&!g.passed){ctx.fillStyle='rgba(255,210,122,.9)';ctx.font='700 12px Unbounded, sans-serif';ctx.textAlign='center';ctx.fillText('RECORD',g.x+g.w/2,botY+28)}
+  }
+  // pickups
+  for(const p of picks){
+    if(p.taken)continue;
+    const bob=Math.sin(t*4+p.x*.02)*3;
+    ctx.save();ctx.translate(p.x,p.y+bob);
+    if(p.kind==='shield'){
+      ctx.shadowColor='#6cf2ff';ctx.shadowBlur=20;ctx.strokeStyle='#bff6ff';ctx.lineWidth=2.5;ctx.beginPath();ctx.arc(0,0,12,0,6.283);ctx.stroke();
+      ctx.fillStyle='rgba(108,242,255,.35)';ctx.fill();ctx.rotate(t*2);ctx.setLineDash([4,5]);ctx.beginPath();ctx.arc(0,0,18,0,6.283);ctx.stroke();ctx.setLineDash([]);
+    }else if(p.kind==='magnet'){
+      ctx.rotate(Math.sin(t*3)*.25);ctx.shadowColor='#ff9a7a';ctx.shadowBlur=18;ctx.lineWidth=5;ctx.strokeStyle='#ff7a7a';
+      ctx.beginPath();ctx.moveTo(-8,-9);ctx.lineTo(-8,0);ctx.arc(0,0,8,Math.PI,0,true);ctx.lineTo(8,-9);ctx.stroke();
+      ctx.fillStyle='#ffffff';ctx.fillRect(-10.5,-13,5,5);ctx.fillRect(5.5,-13,5,5);
+    }else if(p.kind==='star'){
+      ctx.rotate(t*2);const hue=(t*200)%360;ctx.shadowColor=`hsl(${hue},100%,70%)`;ctx.shadowBlur=22;ctx.fillStyle=`hsl(${hue},100%,78%)`;
+      ctx.beginPath();for(let i=0;i<10;i++){const rr=i%2?5.5:13,an=-Math.PI/2+i*Math.PI/5;ctx.lineTo(Math.cos(an)*rr,Math.sin(an)*rr)}ctx.closePath();ctx.fill();
+      ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(0,0,3,0,6.283);ctx.fill();
+    }else if(p.kind==='phase'){
+      ctx.shadowColor='#d9c8ff';ctx.shadowBlur=18;ctx.globalAlpha=.6+.3*Math.sin(t*6);
+      ctx.beginPath();ctx.arc(0,-2,10,Math.PI,0);ctx.lineTo(10,9);for(let i=0;i<4;i++){ctx.quadraticCurveTo(10-i*5-2.5,13,10-(i+1)*5,9)}ctx.closePath();
+      ctx.fillStyle='rgba(217,200,255,.35)';ctx.fill();ctx.setLineDash([3,3]);ctx.strokeStyle='#efe6ff';ctx.lineWidth=2;ctx.stroke();ctx.setLineDash([]);
+      ctx.fillStyle='#efe6ff';ctx.beginPath();ctx.arc(-3.5,-2,1.8,0,6.283);ctx.arc(3.5,-2,1.8,0,6.283);ctx.fill();ctx.globalAlpha=1;
+    }else{
+      ctx.rotate(t*1.5);ctx.shadowColor='#bff6ff';ctx.shadowBlur=16;ctx.fillStyle='#e6fbff';
+      ctx.beginPath();ctx.moveTo(0,-10);ctx.lineTo(7,0);ctx.lineTo(0,10);ctx.lineTo(-7,0);ctx.closePath();ctx.fill();
+      ctx.fillStyle='rgba(108,242,255,.8)';ctx.beginPath();ctx.moveTo(0,-10);ctx.lineTo(7,0);ctx.lineTo(0,0);ctx.closePath();ctx.fill();
+    }
+    ctx.restore();ctx.shadowBlur=0;
+  }
+  // trail
+  const sk=skin();
+  if(state!=='over'){
+    ctx.globalCompositeOperation='lighter';
+    trail.forEach((p,i)=>{const k=1-i/trail.length;ctx.fillStyle=hexA(i%2?sk.c2:sk.c,.16*k);ctx.beginPath();ctx.arc(p.x-i*2,p.y+6+Math.sin(t*8+i*.7)*2,bird.r*(.8*k+.15),0,6.283);ctx.fill()});
+    ctx.globalCompositeOperation='source-over';
+  }
+  // bird
+  if(state!=='over'||true){
+    const vis=!(bird.inv>0&&Math.floor(t*20)%2);
+    if(vis&&!(state==='over')) drawBird(sk);
+  }
+  // particles
+  ctx.globalCompositeOperation='lighter';
+  for(const p of parts){const k=1-p.life/p.max;ctx.fillStyle=hexA(p.col,k);ctx.beginPath();ctx.arc(p.x,p.y,p.size*k+.4,0,6.283);ctx.fill()}
+  ctx.globalCompositeOperation='source-over';
+  // ground
+  const gy=H-GROUND;
+  ctx.fillStyle=groundGrad;ctx.fillRect(-30,gy,W+60,GROUND+40);
+  ctx.shadowColor=sk.c;ctx.shadowBlur=14;ctx.fillStyle=hexA(sk.c,.9);ctx.fillRect(-30,gy,W+60,2);ctx.shadowBlur=0;
+  ctx.fillStyle='rgba(180,190,255,.22)';
+  for(let row=0;row<3;row++){const step=34+row*14,off=(worldX*(1+row*.25))%step,y=gy+14+row*18;for(let x=-off;x<W+10;x+=step)ctx.fillRect(x,y,8-row*2,2)}
+  // floating texts
+  ctx.textAlign='center';
+  for(const x of texts){const k=x.life;ctx.globalAlpha=1-k*k;ctx.font=`800 ${x.size}px Unbounded, sans-serif`;ctx.shadowColor=x.col;ctx.shadowBlur=14;ctx.fillStyle=x.col;ctx.fillText(x.txt,x.x,x.y-k*40)}
+  ctx.globalAlpha=1;ctx.shadowBlur=0;
+  ctx.restore();
+  if(flash>0){ctx.fillStyle=`rgba(255,255,255,${flash*.3})`;ctx.fillRect(0,0,W,H)}
+  if(nearSlow>0&&state==='play'){ctx.fillStyle=`rgba(255,124,180,${Math.min(nearSlow,.3)*.35})`;ctx.fillRect(0,0,W,H)}
+}
+const CHARS=[
+  {id:'spook',name:'Spookje',lvl:1},{id:'glimmer',name:'Glimmer',lvl:2},{id:'pingu',name:'Jetpinguin',lvl:3},{id:'kwal',name:'Kwalletje',lvl:4},{id:'uil',name:'Uiltje',lvl:5},
+  {id:'bij',name:'Bijtje',lvl:6},{id:'vis',name:'Vliegvis',lvl:7},{id:'slijm',name:'Slijmpje',lvl:9},{id:'draak',name:'Draakje',lvl:10},{id:'feniks',name:'Feniks',lvl:12,epic:true},{id:'ufo',name:'Ufo',lvl:18,epic:true},
+];
+const chr=()=>CHARS.find(c=>c.id===S.char)||CHARS[0];
+let drawChar=null;
+function bodyGrad(sk,y0,y1,a2=.75){const g=ctx.createLinearGradient(0,y0,0,y1);g.addColorStop(0,'rgba(255,255,255,.98)');g.addColorStop(.55,hexA(sk.c,.96));g.addColorStop(1,hexA(sk.c2,a2));return g}
+function glowFill(sk){ctx.shadowColor=sk.c;ctx.shadowBlur=22;ctx.fill();ctx.shadowBlur=0}
+function cuteFace(dx=0,dy=0){
+  const blink=(t%3.6)<.12?.15:1;
+  ctx.fillStyle='#1a1638';
+  for(const ex of [-2.5,7.5]){ctx.beginPath();ctx.ellipse(ex+dx,-3+dy,3.4,4.4*blink,0,0,6.283);ctx.fill()}
+  if(blink>.5){ctx.fillStyle='#fff';for(const ex of [-2.5,7.5]){ctx.beginPath();ctx.arc(ex+dx+1.1,-4.6+dy,1.4,0,6.283);ctx.fill();ctx.beginPath();ctx.arc(ex+dx-1,-1.6+dy,.7,0,6.283);ctx.fill()}}
+  ctx.fillStyle='rgba(255,130,180,.55)';
+  ctx.beginPath();ctx.ellipse(-6.5+dx,3.5+dy,2.8,1.7,0,0,6.283);ctx.fill();ctx.beginPath();ctx.ellipse(11.5+dx,3.5+dy,2.8,1.7,0,0,6.283);ctx.fill();
+  ctx.strokeStyle='#1a1638';ctx.fillStyle='#1a1638';ctx.lineWidth=1.5;ctx.lineCap='round';
+  if(bird.flap>.45||state==='dying'){ctx.beginPath();ctx.ellipse(2.5+dx,4.5+dy,1.8,2.2,0,0,6.283);ctx.fill()}
+  else{ctx.beginPath();ctx.arc(2.5+dx,3+dy,2.4,.25,Math.PI-.25);ctx.stroke()}
+}
+const CHAR_DRAW={
+  pingu(sk){
+    const r=bird.r;
+    if(bird.flap>.05||state==='menu'){const L=8+bird.flap*16+Math.sin(t*50)*2.5;ctx.save();ctx.globalCompositeOperation='lighter';for(const [x,c] of [[-14.5,'#ff7a3d'],[-9.5,'#ffd27a']]){const g=ctx.createLinearGradient(0,10,0,10+L);g.addColorStop(0,c);g.addColorStop(1,'rgba(255,120,60,0)');ctx.fillStyle=g;ctx.beginPath();ctx.moveTo(x-3,10);ctx.lineTo(x+3,10);ctx.lineTo(x,10+L);ctx.closePath();ctx.fill()}ctx.restore()}
+    ctx.fillStyle='#8a93b8';ctx.beginPath();ctx.roundRect?ctx.roundRect(-18,-8,11,19,4):ctx.rect(-18,-8,11,19);ctx.fill();ctx.fillStyle='#ff5c8a';ctx.fillRect(-18,-3,11,3);
+    ctx.fillStyle='#ffb347';for(const x of [-3,5]){ctx.beginPath();ctx.ellipse(x,r+1,4,2,0,0,6.283);ctx.fill()}
+    ctx.beginPath();ctx.ellipse(0,0,r-1,r+1,0,0,6.283);ctx.fillStyle='#1d1a3a';ctx.shadowColor=sk.c;ctx.shadowBlur=18;ctx.fill();ctx.shadowBlur=0;
+    ctx.beginPath();ctx.ellipse(3,3,9,11,0,0,6.283);ctx.fillStyle=bodyGrad(sk,-8,14,.85);ctx.fill();
+    ctx.save();ctx.translate(-r+3,3);ctx.rotate(.4-bird.flap*1.2);ctx.fillStyle='#1d1a3a';ctx.beginPath();ctx.ellipse(-2,4,3.5,8,.3,0,6.283);ctx.fill();ctx.restore();
+    ctx.fillStyle=hexA(sk.c2,1);ctx.fillRect(-r+2,7,2*r-4,3.5);
+    ctx.fillStyle='#ffb347';ctx.beginPath();ctx.moveTo(10,0);ctx.lineTo(18,2.5);ctx.lineTo(10,5);ctx.closePath();ctx.fill();
+    ctx.fillStyle='rgba(255,255,255,.95)';ctx.beginPath();ctx.ellipse(3,-4,10,7,0,0,6.283);ctx.fill();
+    cuteFace(1,-1);
+  },
+  feniks(sk){
+    const r=bird.r,fl=bird.flap;
+    ctx.save();ctx.globalCompositeOperation='lighter';
+    for(let i=0;i<3;i++){const a=(i-1)*.35+Math.sin(t*6+i)*.12,L=24+i%2*4;ctx.save();ctx.rotate(Math.PI+a);const g=ctx.createLinearGradient(0,0,L,0);g.addColorStop(0,'#ffd27a');g.addColorStop(.5,hexA(sk.c2,.9));g.addColorStop(1,'rgba(255,80,40,0)');ctx.fillStyle=g;ctx.beginPath();ctx.moveTo(4,-4);ctx.quadraticCurveTo(L*.6,-7,L,0);ctx.quadraticCurveTo(L*.6,7,4,4);ctx.closePath();ctx.fill();ctx.restore()}
+    for(const s of [1,-1]){ctx.save();ctx.translate(-2,-3);ctx.rotate(s>0?-.7-fl*1.1:.3+fl*.5);const g=ctx.createLinearGradient(0,0,-22,0);g.addColorStop(0,'#fff3c4');g.addColorStop(.4,'#ffb347');g.addColorStop(1,hexA(sk.c2,.2));ctx.fillStyle=g;ctx.beginPath();ctx.moveTo(0,-3);ctx.lineTo(-22,-9);ctx.lineTo(-17,-4);ctx.lineTo(-24,-1);ctx.lineTo(-17,2);ctx.lineTo(-21,6);ctx.lineTo(0,4);ctx.closePath();ctx.fill();ctx.restore()}
+    ctx.restore();
+    const g=ctx.createRadialGradient(-3,-4,1,0,0,r);g.addColorStop(0,'#ffffff');g.addColorStop(.35,'#ffd27a');g.addColorStop(1,sk.c2);
+    ctx.fillStyle=g;ctx.beginPath();ctx.arc(0,0,r,0,6.283);ctx.shadowColor='#ffb347';ctx.shadowBlur=28;ctx.fill();ctx.shadowBlur=0;
+    ctx.save();ctx.globalCompositeOperation='lighter';ctx.fillStyle='#ffd27a';for(let i=0;i<3;i++){const x=-4+i*5,h=8+i*2+Math.sin(t*10+i)*2;ctx.beginPath();ctx.moveTo(x-2.5,-r+3);ctx.quadraticCurveTo(x-1,-r-h*.6,x+2+i,-r-h);ctx.quadraticCurveTo(x+1,-r-h*.4,x+2.5,-r+3);ctx.fill()}ctx.restore();
+    ctx.fillStyle='#ffb347';ctx.beginPath();ctx.moveTo(r-2,0);ctx.lineTo(r+7,3);ctx.lineTo(r-2,6);ctx.closePath();ctx.fill();
+    cuteFace(-1,-1);
+    ctx.strokeStyle='#5a1a00';ctx.lineWidth=1.6;ctx.beginPath();ctx.moveTo(-6,-9.5);ctx.lineTo(-.5,-8);ctx.moveTo(4,-8);ctx.lineTo(9.5,-9.5);ctx.stroke();
+  },
+  ufo(sk){
+    const r=bird.r;
+    if(bird.flap>.05||state==='menu'){const k=state==='menu'?.5:bird.flap;const g=ctx.createLinearGradient(0,8,0,40);g.addColorStop(0,hexA(sk.c,.55*k+.1));g.addColorStop(1,hexA(sk.c,0));ctx.fillStyle=g;ctx.beginPath();ctx.moveTo(-8,8);ctx.lineTo(8,8);ctx.lineTo(16,40);ctx.lineTo(-16,40);ctx.closePath();ctx.fill()}
+    ctx.save();ctx.beginPath();ctx.ellipse(0,0,12,12,0,Math.PI,0);ctx.closePath();ctx.fillStyle='rgba(190,235,255,.18)';ctx.fill();ctx.clip();
+    ctx.fillStyle=bodyGrad(sk,-10,6,.95);ctx.beginPath();ctx.ellipse(1,-2,6.5,7,0,0,6.283);ctx.fill();
+    ctx.strokeStyle=hexA(sk.c,1);ctx.lineWidth=1.3;ctx.beginPath();ctx.moveTo(-1,-8);ctx.lineTo(-3,-12);ctx.moveTo(3,-8);ctx.lineTo(5,-12);ctx.stroke();
+    ctx.fillStyle='#0b0a1e';for(const x of [-1.5,4]){ctx.beginPath();ctx.ellipse(x,-2.5,2,3,x<0?.4:-.4,0,6.283);ctx.fill()}ctx.fillStyle='#fff';for(const x of [-1,4.5]){ctx.beginPath();ctx.arc(x,-3.6,.7,0,6.283);ctx.fill()}
+    ctx.restore();
+    ctx.strokeStyle='rgba(255,255,255,.65)';ctx.lineWidth=1.4;ctx.beginPath();ctx.ellipse(0,0,12,12,0,Math.PI,0);ctx.stroke();
+    ctx.fillStyle='rgba(255,255,255,.5)';ctx.beginPath();ctx.ellipse(-5,-7,2,3.5,-.6,0,6.283);ctx.fill();
+    const g=ctx.createLinearGradient(0,-2,0,10);g.addColorStop(0,'#eef2ff');g.addColorStop(.5,'#9aa6d4');g.addColorStop(1,'#4a5380');
+    ctx.fillStyle=g;ctx.beginPath();ctx.ellipse(0,4,23,7,0,0,6.283);ctx.shadowColor=sk.c;ctx.shadowBlur=20;ctx.fill();ctx.shadowBlur=0;
+    ctx.fillStyle=hexA(sk.c2,.9);ctx.beginPath();ctx.ellipse(0,7.5,10,2.4,0,0,6.283);ctx.fill();
+    const cols=['#ff7ce0','#ffd27a','#6cf2ff','#7dffc4'];for(let i=0;i<5;i++){const x=-16+i*8,on=(Math.floor(t*8)+i)%4;ctx.fillStyle=cols[on];ctx.shadowColor=cols[on];ctx.shadowBlur=8;ctx.beginPath();ctx.arc(x,4.5,1.7,0,6.283);ctx.fill()}ctx.shadowBlur=0;
+  },
+  spook(sk){
+    const r=bird.r,w=r+1,bot=r+6;
+    ctx.fillStyle=hexA(sk.c,.95);
+    for(const s of [-1,1]){ctx.save();ctx.scale(s,1);ctx.translate(w-3,3);ctx.rotate(-(.15+bird.flap*1.1)+Math.sin(t*6+s)*.1);ctx.beginPath();ctx.ellipse(5,0,6.5,3.8,0,0,6.283);ctx.fill();ctx.restore()}
+    ctx.beginPath();ctx.arc(0,-2,w,Math.PI,0);ctx.lineTo(w,bot-4);
+    const n=4,seg=2*w/n;for(let i=0;i<n;i++){const x0=w-i*seg,x1=x0-seg,wob=Math.sin(t*9+i*1.7)*2.6;ctx.quadraticCurveTo(x0-seg/2,bot+5+wob,x1,bot-4)}
+    ctx.closePath();ctx.fillStyle=bodyGrad(sk,-r-2,bot+6,.7);glowFill(sk);
+    ctx.fillStyle='rgba(255,255,255,.55)';ctx.beginPath();ctx.ellipse(-7,-9,3,4.5,-.5,0,6.283);ctx.fill();
+    cuteFace();
+  },
+  glimmer(sk){
+    const r=bird.r;ctx.fillStyle=hexA(sk.c2,.85);
+    for(const s of [1,-1]){ctx.save();ctx.translate(-4,-2);ctx.rotate(s>0?-.5-bird.flap*1.1:.25+bird.flap*.5);ctx.beginPath();ctx.ellipse(-9,0,13,5.5,0,0,6.283);ctx.fill();ctx.restore()}
+    const g=ctx.createRadialGradient(-4,-5,1,0,0,r+1);g.addColorStop(0,'#fff');g.addColorStop(.4,sk.c);g.addColorStop(1,sk.c2);
+    ctx.fillStyle=g;ctx.beginPath();ctx.arc(0,0,r+1,0,6.283);glowFill(sk);
+    ctx.fillStyle=hexA(sk.c2,1);ctx.beginPath();ctx.moveTo(r-1,2);ctx.lineTo(r+6,4.5);ctx.lineTo(r-1,7);ctx.closePath();ctx.fill();
+    cuteFace(-1,-1);
+  },
+  kwal(sk){
+    const r=bird.r;ctx.strokeStyle=hexA(sk.c2,.85);ctx.lineWidth=2.4;ctx.lineCap='round';
+    for(let i=0;i<5;i++){const x=-11+i*5.5;ctx.beginPath();ctx.moveTo(x,4);for(let k=1;k<=4;k++){ctx.lineTo(x+Math.sin(t*8+i+k)*2.2-k*bird.flap*1.5,4+k*4.5+bird.flap*2)}ctx.stroke()}
+    ctx.beginPath();ctx.arc(0,0,r+2,Math.PI,0);ctx.quadraticCurveTo(r+2,6,r-2,6);
+    for(let i=0;i<4;i++){const x0=r-2-i*((2*r)/4);ctx.quadraticCurveTo(x0-r/4,9,x0-r/2,6)}
+    ctx.closePath();ctx.fillStyle=bodyGrad(sk,-r-2,8,.8);glowFill(sk);
+    ctx.fillStyle='rgba(255,255,255,.5)';ctx.beginPath();ctx.ellipse(-7,-8,3,4.5,-.6,0,6.283);ctx.fill();
+    cuteFace(0,-3);
+  },
+  uil(sk){
+    const r=bird.r;ctx.fillStyle=hexA(sk.c2,.95);
+    for(const s of [-1,1]){ctx.save();ctx.scale(s,1);ctx.translate(r-4,2);ctx.rotate(-(.1+bird.flap*1.2));ctx.beginPath();ctx.ellipse(4,4,5,9,-.4,0,6.283);ctx.fill();ctx.restore()}
+    ctx.beginPath();ctx.moveTo(-11,-10);ctx.lineTo(-13,-22);ctx.lineTo(-4,-14);ctx.moveTo(11,-10);ctx.lineTo(14,-22);ctx.lineTo(5,-14);ctx.fill();
+    ctx.beginPath();ctx.ellipse(0,0,r,r+2,0,0,6.283);ctx.fillStyle=bodyGrad(sk,-r-2,r+2,.9);glowFill(sk);
+    ctx.fillStyle='rgba(255,255,255,.55)';ctx.beginPath();ctx.ellipse(1,7,8,6,0,0,6.283);ctx.fill();
+    const blink=(t%3.6)<.12?.15:1;
+    for(const ex of [-3.5,6.5]){ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(ex,-4,5.6,0,6.283);ctx.fill();ctx.strokeStyle=hexA(sk.c2,1);ctx.lineWidth=1.6;ctx.stroke();ctx.fillStyle='#1a1638';ctx.beginPath();ctx.ellipse(ex+1,-4,3,3.2*blink,0,0,6.283);ctx.fill();ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(ex+2,-5.2,1,0,6.283);ctx.fill()}
+    ctx.fillStyle='#ffb347';ctx.beginPath();ctx.moveTo(-.5,0);ctx.lineTo(4.5,0);ctx.lineTo(2,4.5);ctx.closePath();ctx.fill();
+  },
+  bij(sk){
+    const r=bird.r;
+    ctx.fillStyle='rgba(235,245,255,.6)';const fl=Math.sin(t*60)*.35+bird.flap*.6;
+    for(const s of [-1,1]){ctx.save();ctx.translate(-2+s*3,-10);ctx.rotate(-.4*s-fl*s);ctx.beginPath();ctx.ellipse(0,-6,4.5,8,0,0,6.283);ctx.fill();ctx.restore()}
+    ctx.fillStyle='#1a1638';ctx.beginPath();ctx.moveTo(-r-6,1);ctx.lineTo(-r+2,-3);ctx.lineTo(-r+2,5);ctx.closePath();ctx.fill();
+    ctx.save();ctx.beginPath();ctx.ellipse(0,0,r+2,r-2,0,0,6.283);ctx.fillStyle=bodyGrad(sk,-r,r,.95);glowFill(sk);ctx.clip();
+    ctx.fillStyle=hexA(sk.c2,.85);for(const x of [-11,-4]){ctx.fillRect(x,-r,4,2*r)}ctx.restore();
+    ctx.strokeStyle='#1a1638';ctx.lineWidth=1.4;ctx.beginPath();ctx.moveTo(6,-11);ctx.quadraticCurveTo(8,-18,12,-19);ctx.moveTo(10,-10);ctx.quadraticCurveTo(14,-15,17,-15);ctx.stroke();
+    cuteFace(3,0);
+  },
+  vis(sk){
+    const r=bird.r,wag=Math.sin(t*10)*.3;
+    ctx.save();ctx.translate(-r+1,0);ctx.rotate(wag);ctx.fillStyle=hexA(sk.c2,.95);ctx.beginPath();ctx.moveTo(2,0);ctx.lineTo(-11,-9);ctx.lineTo(-8,0);ctx.lineTo(-11,9);ctx.closePath();ctx.fill();ctx.restore();
+    ctx.fillStyle=hexA(sk.c2,.9);ctx.beginPath();ctx.moveTo(-6,-10);ctx.quadraticCurveTo(0,-19,6,-10);ctx.fill();
+    ctx.beginPath();ctx.ellipse(1,0,r+3,r-3,0,0,6.283);ctx.fillStyle=bodyGrad(sk,-r,r,.9);glowFill(sk);
+    ctx.save();ctx.translate(-2,3);ctx.rotate(-(.2+bird.flap*1.3));ctx.fillStyle=hexA(sk.c,.9);ctx.strokeStyle='rgba(255,255,255,.7)';ctx.lineWidth=1;ctx.beginPath();ctx.ellipse(-6,0,10,4,0,0,6.283);ctx.fill();ctx.stroke();ctx.restore();
+    cuteFace(4,0);
+  },
+  slijm(sk){
+    const r=bird.r,sq=clamp(-bird.vy/2600,-.18,.22),sx=1-sq,sy=1+sq,wob=Math.sin(t*7)*.04;
+    ctx.save();ctx.scale(sx+wob,sy-wob);
+    ctx.beginPath();ctx.moveTo(-r-2,6);ctx.quadraticCurveTo(-r-3,-r-2,0,-r-2);ctx.quadraticCurveTo(r+3,-r-2,r+2,6);ctx.quadraticCurveTo(r+2,r,0,r);ctx.quadraticCurveTo(-r-2,r,-r-2,6);ctx.closePath();
+    ctx.fillStyle=bodyGrad(sk,-r-2,r,.85);glowFill(sk);
+    ctx.fillStyle=hexA(sk.c,.9);ctx.beginPath();ctx.ellipse(-9,r+1+Math.sin(t*3)*1.5,2.2,3.4,0,0,6.283);ctx.fill();
+    ctx.fillStyle='rgba(255,255,255,.6)';ctx.beginPath();ctx.ellipse(-7,-8,3.4,2.2,-.5,0,6.283);ctx.fill();ctx.beginPath();ctx.arc(-2,-11,1.2,0,6.283);ctx.fill();
+    cuteFace(1,1);ctx.restore();
+  },
+  draak(sk){
+    const r=bird.r;
+    ctx.save();ctx.translate(-4,-6);ctx.rotate(-.3-bird.flap*1.1);ctx.fillStyle=hexA(sk.c2,.95);ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(-8,-16);ctx.quadraticCurveTo(-10,-8,-17,-9);ctx.quadraticCurveTo(-12,-4,-16,1);ctx.quadraticCurveTo(-8,0,0,4);ctx.closePath();ctx.fill();ctx.restore();
+    ctx.strokeStyle=hexA(sk.c2,1);ctx.lineWidth=3.5;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(-r+2,6);ctx.quadraticCurveTo(-r-8,8+Math.sin(t*5)*3,-r-9,0);ctx.stroke();
+    ctx.fillStyle=hexA(sk.c2,1);for(let i=0;i<3;i++){const a=-2.4+i*.45,x=Math.cos(a)*(r+1),y=Math.sin(a)*(r+1);ctx.beginPath();ctx.moveTo(x-2.5,y+1.5);ctx.lineTo(x*1.3,y*1.3);ctx.lineTo(x+2.5,y+2);ctx.fill()}
+    ctx.beginPath();ctx.arc(0,0,r,0,6.283);ctx.fillStyle=bodyGrad(sk,-r,r,.95);glowFill(sk);
+    ctx.fillStyle='rgba(255,255,255,.5)';ctx.beginPath();ctx.ellipse(3,8,7,4.5,0,0,6.283);ctx.fill();
+    ctx.fillStyle='#fff3c4';ctx.beginPath();ctx.moveTo(1,-13);ctx.lineTo(3,-20);ctx.lineTo(5,-13);ctx.moveTo(8,-12);ctx.lineTo(11,-18);ctx.lineTo(11.5,-10);ctx.fill();
+    cuteFace(2,1);
+  },
+};
+function drawBird(sk){
+  ctx.save();ctx.translate(bird.x,bird.y);if(state==='menu'&&!drawChar)ctx.scale(1.8,1.8);ctx.rotate(bird.rot*.45);
+  if(power&&power.kind==='phase')ctx.globalAlpha=.4+.15*Math.sin(t*14);
+  if(power&&power.kind==='invinc'){const hue=(t*240)%360,hg=ctx.createRadialGradient(0,0,4,0,0,bird.r*3.6);hg.addColorStop(0,`hsla(${hue},100%,70%,.65)`);hg.addColorStop(1,`hsla(${hue},100%,60%,0)`);ctx.fillStyle=hg;ctx.beginPath();ctx.arc(0,0,bird.r*3.6,0,6.283);ctx.fill()}
+  const r=bird.r;
+  if(!drawChar){const halo=ctx.createRadialGradient(0,0,2,0,0,r*3.2);halo.addColorStop(0,hexA(sk.c,.42));halo.addColorStop(1,hexA(sk.c,0));
+  ctx.fillStyle=halo;ctx.beginPath();ctx.arc(0,0,r*3.2,0,6.283);ctx.fill();}
+  (CHAR_DRAW[drawChar||S.char]||CHAR_DRAW.spook)(sk);
+  if((drawChar||S.char)!=='ufo')drawAcc(sk.acc,sk);
+  if(power&&power.kind==='invinc'){const k=power.t/power.max;ctx.strokeStyle=(power.t<1.2&&Math.floor(t*10)%2)?'#ffffff':'#ffd27a';ctx.lineWidth=3;ctx.shadowColor='#ffd27a';ctx.shadowBlur=12;ctx.beginPath();ctx.arc(0,2,bird.r+12,-Math.PI/2,-Math.PI/2+k*6.283);ctx.stroke();ctx.shadowBlur=0}
+  if(bird.shield){ctx.rotate(t*2.4);ctx.strokeStyle='rgba(191,246,255,.85)';ctx.lineWidth=2;ctx.setLineDash([6,5]);ctx.beginPath();ctx.arc(0,2,r+11,0,6.283);ctx.stroke();ctx.setLineDash([])}
+  ctx.restore();
+}
+function drawAcc(a,sk){
+  if(!a)return; const c=ctx; c.save(); c.lineCap='round'; c.lineJoin='round';
+  const rr=(x,y,w,h,r)=>{c.beginPath();c.roundRect?c.roundRect(x,y,w,h,r):c.rect(x,y,w,h)};
+  switch(a){
+  case 'bow': c.fillStyle='#ff5c9a';c.beginPath();c.moveTo(7,-15);c.lineTo(0,-21);c.lineTo(1,-10);c.closePath();c.fill();c.beginPath();c.moveTo(7,-15);c.lineTo(14,-21);c.lineTo(13,-9);c.closePath();c.fill();c.fillStyle='#ff9fc4';c.beginPath();c.arc(7,-15,2.4,0,6.283);c.fill();break;
+  case 'leaf': c.strokeStyle='#6b4423';c.lineWidth=1.6;c.beginPath();c.moveTo(0,-17);c.quadraticCurveTo(1,-22,3,-24);c.stroke();c.fillStyle='#4cd07d';c.beginPath();c.ellipse(7.5,-24.5,5,2.6,-.5,0,6.283);c.fill();break;
+  case 'flower': for(let i=0;i<5;i++){const an=i*1.2566;c.fillStyle='#ff8fc8';c.beginPath();c.arc(-8+Math.cos(an)*3.2,-15+Math.sin(an)*3.2,2.4,0,6.283);c.fill()}c.fillStyle='#ffd27a';c.beginPath();c.arc(-8,-15,1.9,0,6.283);c.fill();break;
+  case 'party': c.fillStyle=sk.c2;c.beginPath();c.moveTo(-7,-15);c.lineTo(7,-15.5);c.lineTo(2,-34);c.closePath();c.fill();c.strokeStyle='rgba(255,255,255,.85)';c.lineWidth=1.5;c.beginPath();c.moveTo(-4,-21);c.lineTo(5,-21.5);c.moveTo(-1.5,-27);c.lineTo(3.8,-27.3);c.stroke();c.fillStyle='#ffe9a8';c.beginPath();c.arc(2,-34,2.6,0,6.283);c.fill();break;
+  case 'crown': c.fillStyle='#ffd27a';c.shadowColor='#ffd27a';c.shadowBlur=8;c.beginPath();c.moveTo(-9,-15);c.lineTo(-10,-26);c.lineTo(-5,-20);c.lineTo(0,-28);c.lineTo(5,-20);c.lineTo(10,-26);c.lineTo(9,-15);c.closePath();c.fill();c.shadowBlur=0;c.fillStyle='#ff5c8a';c.beginPath();c.arc(0,-19,1.7,0,6.283);c.fill();break;
+  case 'horns': c.fillStyle='#ff4d6d';for(const s of [-1,1]){c.beginPath();c.moveTo(s*5,-16);c.quadraticCurveTo(s*12,-19,s*12,-28);c.quadraticCurveTo(s*9,-20,s*11,-12);c.closePath();c.fill()}break;
+  case 'halo': c.strokeStyle='#ffe08a';c.lineWidth=2.6;c.shadowColor='#ffe08a';c.shadowBlur=12;c.beginPath();c.ellipse(0,-27+Math.sin(t*3)*1.2,10,3.2,0,0,6.283);c.stroke();break;
+  case 'star': {const cx=11,cy=-25+Math.sin(t*3)*1.5;c.fillStyle='#ffd27a';c.shadowColor='#ffd27a';c.shadowBlur=10;c.beginPath();for(let i=0;i<10;i++){const q=i%2?2.4:5.5,an=-Math.PI/2+i*Math.PI/5;c.lineTo(cx+Math.cos(an)*q,cy+Math.sin(an)*q)}c.closePath();c.fill();break}
+  case 'tophat': c.fillStyle='#1d1a3a';c.fillRect(-12,-18.5,24,3.2);c.fillRect(-7.5,-32,15,14.5);c.fillStyle=sk.c2;c.fillRect(-7.5,-21.5,15,3);break;
+  case 'ears': c.fillStyle=sk.c;for(const s of [-1,1]){c.beginPath();c.moveTo(s*3.5,-17);c.lineTo(s*13,-25);c.lineTo(s*14,-10);c.closePath();c.fill()}c.fillStyle='#ff9fc4';for(const s of [-1,1]){c.beginPath();c.moveTo(s*7,-15.5);c.lineTo(s*12,-20.5);c.lineTo(s*12.5,-13);c.closePath();c.fill()}break;
+  case 'witch': c.fillStyle='#3b2470';c.beginPath();c.ellipse(0,-16.5,16,3.5,0,0,6.283);c.fill();c.beginPath();c.moveTo(-8,-17);c.lineTo(8,-17);c.quadraticCurveTo(4,-26,10,-36);c.quadraticCurveTo(-2,-30,-8,-17);c.fill();c.fillStyle='#ffd27a';c.fillRect(-7.5,-20.5,15,2.5);break;
+  case 'antenna': c.strokeStyle='#cfd8ff';c.lineWidth=1.6;c.beginPath();c.moveTo(2,-17);c.lineTo(5,-29);c.stroke();c.fillStyle=sk.c2;c.shadowColor=sk.c2;c.shadowBlur=10;c.beginPath();c.arc(5,-30,2.8+Math.sin(t*6)*.5,0,6.283);c.fill();break;
+  case 'headphones': c.strokeStyle='#2a2550';c.lineWidth=2.8;c.beginPath();c.arc(0,-3,15,Math.PI*1.08,Math.PI*1.92);c.stroke();for(const s of [-1,1]){c.fillStyle=sk.c2;rr(s>0?11:-17,-9,6,11,3);c.fill();c.fillStyle='rgba(255,255,255,.6)';c.fillRect(s>0?12.5:-15.5,-7,1.4,6)}break;
+  case 'bunny': for(const s of [-1,1]){c.save();c.translate(s*5.5,-24);c.rotate(s*.22+Math.sin(t*3+s)*.05);c.fillStyle=sk.c;c.beginPath();c.ellipse(0,0,3.8,10,0,0,6.283);c.fill();c.fillStyle='#ffb3d1';c.beginPath();c.ellipse(0,1,1.9,7,0,0,6.283);c.fill();c.restore()}break;
+  case 'beanie': c.fillStyle=sk.c2;c.beginPath();c.arc(0,-14.5,11,Math.PI,0);c.fill();c.fillStyle='#ffffff';rr(-12.5,-17,25,5,2.5);c.fill();c.beginPath();c.arc(0,-26.5,3.6,0,6.283);c.fill();break;
+  case 'mask': c.fillStyle='#e0245e';rr(-13,-14,26,4.2,2);c.fill();c.strokeStyle='#e0245e';c.lineWidth=2.4;c.beginPath();c.moveTo(-12,-12);c.quadraticCurveTo(-18,-10+Math.sin(t*7)*2,-22,-6);c.moveTo(-12,-12);c.quadraticCurveTo(-17,-15+Math.sin(t*7+1)*2,-21,-14);c.stroke();break;
+  case 'patch': c.strokeStyle='#14122e';c.lineWidth=1.4;c.beginPath();c.moveTo(-13,-12);c.lineTo(13,-1);c.stroke();c.fillStyle='#14122e';c.beginPath();c.ellipse(6.5,-4,4.6,4,0,0,6.283);c.fill();c.fillStyle='#a33b2b';rr(-11,-19,22,5,2.5);c.fill();c.fillStyle='#fff';c.beginPath();c.arc(-3,-16.5,1,0,6.283);c.arc(2,-16.5,1,0,6.283);c.arc(7,-16.5,1,0,6.283);c.fill();break;
+  case 'orbit': for(let i=0;i<3;i++){const an=t*2.4+i*2.094,x=Math.cos(an)*18,y=-3+Math.sin(an)*6,q=2.2+Math.sin(an)*.8;c.fillStyle=i%2?'#ffffff':sk.c2;c.shadowColor=sk.c;c.shadowBlur=8;c.beginPath();c.moveTo(x,y-q*1.6);c.lineTo(x+q,y);c.lineTo(x,y+q*1.6);c.lineTo(x-q,y);c.closePath();c.fill()}break;
+  case 'flame': for(let i=-1;i<=1;i++){const h=(i?9:13)+Math.sin(t*12+i*2)*2,x=i*6;const g=c.createLinearGradient(0,-16,0,-16-h);g.addColorStop(0,sk.c2);g.addColorStop(.5,'#ffb347');g.addColorStop(1,'rgba(255,240,170,.9)');c.fillStyle=g;c.shadowColor='#ff8a3d';c.shadowBlur=10;c.beginPath();c.moveTo(x-4,-15);c.quadraticCurveTo(x-4.5,-16-h*.5,x,-16-h);c.quadraticCurveTo(x+4.5,-16-h*.5,x+4,-15);c.closePath();c.fill()}break;
+  case 'shades': c.fillStyle='#14122e';rr(-7,-7.5,9,7,2.5);c.fill();rr(3,-7.5,9,7,2.5);c.fill();c.fillRect(1,-5.5,3,1.6);c.fillStyle='rgba(255,255,255,.55)';c.fillRect(-5,-6,3,1.4);c.fillRect(5,-6,3,1.4);break;
+  }
+  c.restore();
+}
+const PREV={};
+function withGhost(g,fn){const pc=ctx,sb={...bird},pp=power,st=state,tt=t;ctx=g;power=null;state='menu';t=1;Object.assign(bird,{x:0,y:0,rot:0,flap:.5,shield:false,inv:0});try{fn()}finally{ctx=pc;Object.assign(bird,sb);power=pp;state=st;t=tt}}
+function skinPreview(sk,ch){ch=ch||S.char;const key=ch+'|'+sk.id;if(PREV[key])return PREV[key];const c=document.createElement('canvas');c.width=160;c.height=200;const g=c.getContext('2d');withGhost(g,()=>{drawChar=ch;g.translate(80,112);g.scale(3,3);drawBird(sk);drawChar=null});return PREV[key]=c.toDataURL()}
+const ghostSvg=(sk,ch)=>`<img class="orb" src="${skinPreview(sk,ch)}" alt="">`;
+
+/* ---------- UI ---------- */
+const screens=['menu','over','paused','offer'];
+function show(id){screens.forEach(s=>{const el=$('#'+s);const on=s===id;el.hidden=!on;if(on){el.classList.remove('fade-in');void el.offsetWidth;el.classList.add('fade-in')}})}
+function toast(msg){const d=document.createElement('div');d.className='toast';d.textContent=msg;app.appendChild(d);setTimeout(()=>d.remove(),2700)}
+function updateHud(){
+  $('#hudScore').textContent=run.score; $('#hudShards').textContent=run.shards;
+  const c=$('#hudCombo'); if(run.combo>=2){c.textContent=`PERFECT ×${run.combo}${run.combo>=3?' · ✦×2':''}`;c.classList.remove('off')}else c.classList.add('off');
+  const rh=$('#hudRec'); const left=run.record+1-run.score;
+  rh.textContent=run.record>0&&left>0&&left<=5?tr('hudToRec',{n:left}):(run.record>0&&run.score>run.record?tr('hudNewRec'):'');
+  rh.style.color=run.score>run.record&&run.record>0?'var(--gold)':'';
+}
+function missionsHtml(){
+  ensureDaily();
+  return `<h3>${tr('mTitle')} <small>${tr('mReward')}</small></h3>`+S.daily.m.map(m=>{
+    const p=POOL.find(q=>q.k===m.k);return `<div class="mission${m.done?' done':''}"><span>${p.t(m.n)}</span><em>${m.done?tr('done'):m.p+' / '+m.n}</em><div class="bar"><i style="width:${Math.round(m.p/m.n*100)}%"></i></div></div>`}).join('');
+}
+function renderMenu(){
+  $('#mBest').textContent=S.best; $('#mStreak').textContent=S.streak.last===today()||S.streak.last===yesterday()?S.streak.count:0; $('#mBank').textContent=S.bank;
+  const L=levelInfo(S.xp); $('#mLvl').textContent=tr('level',{n:L.l}); $('#mXp').textContent=`${L.cur} / ${L.need} XP`;
+  requestAnimationFrame(()=>$('#mXpBar').style.width=Math.round(L.cur/L.need*100)+'%');
+  $('#mMissions').innerHTML=missionsHtml(); renderSound(); updateBoxBtns();
+  ensureDaily(); const open=S.daily.m.filter(m=>!m.done).length; const tb=$('#todayBadge'); tb.hidden=!open; tb.textContent=open; placeMenuBird();
+  $('#chalInfo').textContent=S.chal&&S.chal.date===today()?tr(S.chal.tries===1?'dBest1':'dBest',{b:S.chal.best,n:S.chal.tries}):tr('dSub');
+}
+function renderSound(){$('#soundLbl').textContent=S.sound?tr('soundOn'):tr('soundOff');$('#soundWave').style.display=S.sound?'':'none';$('#soundBtn').setAttribute('aria-pressed',S.sound)}
+function updateBoxBtns(){$('#menuBox').hidden=!(S.boxes>0);const el=$('#overBox');el.hidden=!(S.boxes>0);el.textContent=S.boxes>1?tr('boxOpenN',{n:S.boxes}):tr('boxOpen')}
+function renderOver(o){
+  const medal=MEDALS.find(m=>o.s>=m.min);
+  const L=o.after, lvUp=o.after.l>o.before.l;
+  const startPct=lvUp?0:Math.round(o.before.cur/o.before.need*100), endPct=Math.round(L.cur/L.need*100);
+  const toRec=o.prevBest+1-o.s, daily=o.mode==='daily', recName=daily?tr('recDaily'):tr('recBest'), recVal=daily?S.chal.best:S.best;
+  $('#overCard').innerHTML=`
+    ${daily?`<span class="medal" style="color:var(--gold)">${tr('dTitle')}</span>`:medal?`<span class="medal" style="color:${medal.c}">${tr('oMedal',{m:medal.name})}</span>`:`<span class="medal" style="color:var(--muted)">${tr('oToMedal',{n:10-o.s,m:tr('medal_10')})}</span>`}
+    <div class="big">${o.s}</div>
+    ${o.isRec&&o.prevBest>0?`<div class="new-rec">${daily?tr('oNewDaily'):tr('oNewRec')}</div>`:o.isRec?`<div class="new-rec">${daily?tr('oFirstDaily'):tr('oFirstRec')}</div>`:`<div class="sub">${tr(toRec===1?'oToGo1':'oToGo',{label:recName,v:recVal,n:toRec})}</div>`}
+    <div class="over-grid">
+      <div><b>${o.perfect}</b><span>${tr('perfect')}</span></div>
+      <div><b>+${o.shards}</b><span>${tr('gems')}</span></div>
+      <div><b>${o.maxCombo}</b><span>${tr('bestStreak')}</span></div>
+    </div>
+    <div class="over-xp">
+      <div class="row"><span class="${lvUp?'lvl-up':''}">${lvUp?tr('levelUp',{n:L.l}):tr('level',{n:L.l})}</span><span>+${o.gain} XP</span></div>
+      <div class="bar"><i id="overXp" style="width:${startPct}%"></i></div>
+    </div>`;
+  updateBoxBtns();
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{const b=$('#overXp');if(b)b.style.width=endPct+'%'}));
+}
+/* Mysteriekistje */
+function resetBox(){const ch=$('#chest');ch.classList.remove('open','shaking');const bx=SKINS.filter(s=>s.box);$('#boxResult').innerHTML=`<b>${S.boxes>0?tr('bWhat'):tr('bNone')}</b><small>${S.boxes>0?tr('bMaybe'):tr('bEvery5')}</small><small class="box-count">${tr('bCount',{n:bx.filter(s=>S.skins.includes(s.id)).length,m:bx.length})}</small><small>${tr('bPity')}</small>`;const b=$('#openBoxBtn');b.disabled=false;b.dataset.done=S.boxes>0?'':'1';b.textContent=S.boxes>0?(S.boxes>1?tr('openN',{n:S.boxes}):tr('open')):tr('close')}
+function rarKey(s){return{r:'rarR',e:'rarE',l:'rarL'}[s.rar||'r']}
+function burstConfetti(){const st=$('#boxResult');for(let i=0;i<24;i++){const d=document.createElement('i');d.className='conf';d.style.cssText=`--x:${(Math.random()*2-1)*160}px;--y:${-60-Math.random()*160}px;--r:${Math.random()*720}deg;background:hsl(${Math.random()*360},100%,70%);animation-delay:${Math.random()*.15}s`;st.appendChild(d);setTimeout(()=>d.remove(),1400)}}
+function openBox(){
+  if(!(S.boxes>0))return;
+  const b=$('#openBoxBtn'), ch=$('#chest'); b.disabled=true; ch.classList.remove('open'); ch.classList.add('shaking'); $('#boxResult').innerHTML='';
+  ensureAudio(); [0,.15,.3,.45].forEach(d=>tone(300+d*600,null,.08,'square',.03,d));
+  setTimeout(()=>{
+    S.boxes--; S.boxOpened=(S.boxOpened||0)+1;
+    const rare=SKINS.filter(s=>s.box&&!S.skins.includes(s.id)); let html;
+    if(rare.length&&(Math.random()<.35||(S.boxPity||0)>=3)){S.boxPity=0;let tot=rare.reduce((a,s)=>a+RAR[s.rar||'r'].w,0),r=Math.random()*tot,s=rare[0];for(const x of rare){r-=RAR[x.rar||'r'].w;if(r<=0){s=x;break}}
+      S.skins.push(s.id);const R=RAR[s.rar||'r'];ch.style.setProperty('--rar',R.col);html=`${ghostSvg(s)}<span class="rar-tag" style="--rar:${R.col}">${tr(rarKey(s))}</span><b>${s.name}</b><small>${tr('bPick')}</small>`;SFX.rec();if(s.rar==='l')burstConfetti()}
+    else{if(rare.length)S.boxPity=(S.boxPity||0)+1;const n=Math.random()<.1?80:15+Math.floor(Math.random()*6)*5;S.bank+=n;html=`<div class="big-gem">+${n} ✦</div><b>${tr('gems')}</b><small>${tr('bHave',{n:S.bank})}</small>`;SFX.shard();SFX.score()}
+    save(); toasts(checkAch(),1200); ch.classList.remove('shaking'); ch.classList.add('open'); $('#boxResult').innerHTML=html; buzz([20,40,20]);
+    b.disabled=false; b.dataset.done=S.boxes>0?'':'1'; b.textContent=S.boxes>0?tr('bAnother',{n:S.boxes}):tr('bDone');
+    updateBoxBtns();
+  },900);
+}
+/* Scorekaart */
+function shareText(){const o=lastResult;return o.mode==='daily'?tr('shareTextD',{n:o.s,d:today()}):tr('shareText',{n:o.s})}
+let shareCanvas=null;
+function makeCard(){
+  const o=lastResult, c=document.createElement('canvas'); c.width=1080; c.height=1350; const g=c.getContext('2d');
+  const bgG=g.createLinearGradient(0,0,0,1350); bgG.addColorStop(0,'#060719'); bgG.addColorStop(.5,'#151042'); bgG.addColorStop(1,'#3a1a5c'); g.fillStyle=bgG; g.fillRect(0,0,1080,1350);
+  [[230,320,'108,242,255'],[870,520,'180,140,255'],[520,1150,'255,124,224']].forEach(([x,y,col])=>{const r=g.createRadialGradient(x,y,0,x,y,560);r.addColorStop(0,`rgba(${col},.28)`);r.addColorStop(1,`rgba(${col},0)`);g.fillStyle=r;g.fillRect(0,0,1080,1350)});
+  for(let i=0;i<130;i++){g.fillStyle=`rgba(230,235,255,${Math.random()*.6+.2})`;const z=Math.random()*3+1;g.fillRect(Math.random()*1080,Math.random()*1350,z,z)}
+  g.textAlign='center';
+  g.font='800 92px Unbounded, sans-serif'; g.fillStyle='#eef0ff'; g.shadowColor='#6cf2ff'; g.shadowBlur=40; g.fillText('GLOWDRIFT',540,170); g.shadowBlur=0;
+  g.font='700 34px Manrope, sans-serif'; g.fillStyle='#a4a9d4'; g.fillText(o.mode==='daily'?tr('cardDaily',{d:today()}):tr('cardWith',{c:chr().name}),540,230);
+  withGhost(g,()=>{g.save(); g.translate(540,410); g.scale(5,5); drawBird(skin()); g.restore()});
+  g.fillStyle='rgba(24,27,70,.6)'; g.strokeStyle='rgba(190,200,255,.28)'; g.lineWidth=3; g.beginPath(); g.roundRect?g.roundRect(90,580,900,620,60):g.rect(90,580,900,620); g.fill(); g.stroke();
+  const medal=MEDALS.find(m=>o.s>=m.min);
+  g.font='700 34px Unbounded, sans-serif'; g.fillStyle=medal?medal.c:'#a4a9d4'; g.fillText(medal?tr('oMedal',{m:medal.name}).toUpperCase():tr('cardPoints').toUpperCase(),540,660);
+  g.font='800 250px Unbounded, sans-serif'; g.fillStyle='#ffffff'; g.shadowColor='#6cf2ff'; g.shadowBlur=50; g.fillText(o.s,540,900); g.shadowBlur=0;
+  g.font='800 40px Unbounded, sans-serif'; g.fillStyle=o.isRec?'#ffd27a':'#a4a9d4';
+  g.fillText(o.isRec&&o.prevBest>0?(o.mode==='daily'?tr('oNewDaily'):tr('oNewRec')).toUpperCase():`${(o.mode==='daily'?tr('recDaily'):tr('recBest')).toUpperCase()} ${o.mode==='daily'?S.chal.best:S.best}`,540,975);
+  [[o.perfect,tr('perfect').toUpperCase()],['+'+o.shards,tr('gems').toUpperCase()],[o.maxCombo,tr('bestStreak').toUpperCase()]].forEach(([v,l],i)=>{const x=250+i*290;g.font='800 56px Unbounded, sans-serif';g.fillStyle='#eef0ff';g.fillText(v,x,1085);g.font='700 24px Manrope, sans-serif';g.fillStyle='#a4a9d4';g.fillText(l,x,1125)});
+  g.font='800 44px Unbounded, sans-serif'; g.fillStyle='#6cf2ff'; g.fillText(tr('beatMe'),540,1290);
+  return c;
+}
+function openShare(){if(!lastResult)return;shareCanvas=makeCard();$('#shareImg').src=shareCanvas.toDataURL('image/png');$('#nativeShare').hidden=!(navigator.share||window.GlowNative);$('#shareSheet').hidden=false}
+function fmtTime(ms){const m=Math.round(ms/60000);if(m<1)return Math.round(ms/1000)+' s';if(m<60)return m+' min';return Math.floor(m/60)+' h '+(m%60)+' min'}
+function avg(a){return a.length?a.reduce((x,y)=>x+y,0)/a.length:0}
+function renderInsights(){
+  const R=S.runs, el=$('#insBody');
+  if(!R.length){el.innerHTML=`<div class="glass empty"><b>${tr('iEmptyT')}</b>${tr('iEmpty')}</div>`;return}
+  const scores=R.map(r=>r.s), last20=scores.slice(-20), L=levelInfo(S.xp);
+  const passes=scores.reduce((a,b)=>a+b,0);
+  const tiles=[
+    [tr('best'),S.best,''],[tr('runs'),S.total,''],
+    [tr('iAvg'),avg(last20).toFixed(1),tr('iLast20')],[tr('iTime'),fmtTime(S.playMs),''],
+    [tr('streak'),S.streak.count,tr('iLongest',{n:S.streak.max})],[tr('level',{n:''}).trim(),L.l,`${L.cur} / ${L.need} XP`],
+    [tr('perfect'),S.perfects,passes?tr('iPassPct',{n:Math.round(S.perfects/passes*100)}):''],[tr('gems'),S.earned,tr('iEarned')],
+  ];
+  // chart
+  const last=R.slice(-30), mx=Math.max(S.best,5), n=last.length, bw=300/Math.max(n,10);
+  let bars='';last.forEach((r,i)=>{const h=Math.max(2,r.s/mx*110);const top=r.s===S.best;bars+=`<rect x="${i*bw+bw*.15}" y="${120-h}" width="${bw*.7}" height="${h}" rx="1.5" fill="${top?'#ffd27a':'url(#bg)'}"/>`});
+  const av=avg(last.map(r=>r.s)), avY=120-av/mx*110;
+  // insights text
+  const tips=[];
+  if(R.length>=10){const a=avg(scores.slice(-5)),b=avg(scores.slice(-10,-5));if(b>0){const d=Math.round((a-b)/b*100);tips.push(d>=0?tr('trUp',{n:d}):tr('trDown',{n:Math.abs(d)}))}}
+  else tips.push(tr('trWait',{n:10-R.length}));
+  const C=S.causes, ct=(C.top||0)+(C.bottom||0)+(C.ground||0);
+  if(ct){const k=['top','bottom','ground'].sort((a,b)=>(C[b]||0)-(C[a]||0))[0],pc=Math.round((C[k]||0)/ct*100);
+    tips.push(tr({top:'cTop',bottom:'cBottom',ground:'cGround'}[k],{n:pc}))}
+  const hrs={};R.forEach(r=>{const h=new Date(r.t).getHours();(hrs[h]=hrs[h]||[]).push(r.s)});
+  const hb=Object.entries(hrs).filter(([,v])=>v.length>=3).sort((a,b)=>avg(b[1])-avg(a[1]))[0];
+  if(hb)tips.push(tr('hour',{h:String(hb[0]).padStart(2,'0'),a:avg(hb[1]).toFixed(1)}));
+  const over10=Math.round(scores.filter(s=>s>=10).length/scores.length*100);
+  tips.push(tr(over10<50?'o10Low':'o10Good',{n:over10}));
+  // distribution
+  const B=[['0–4',0,4],['5–9',5,9],['10–24',10,24],['25–49',25,49],['50+',50,1e9]].map(([l,a,b])=>[l,scores.filter(s=>s>=a&&s<=b).length]);
+  const bm=Math.max(...B.map(b=>b[1]),1);
+  el.innerHTML=`
+    <div class="tiles">${tiles.map(([k,v,s])=>`<div class="tile glass"><span>${k}</span><b>${v}</b>${s?`<small>${s}</small>`:''}</div>`).join('')}</div>
+    <div class="panel glass"><h4><span>${tr('iLastN',{n})}</span><span>max ${mx}</span></h4>
+      <svg class="chart" viewBox="0 0 300 122" preserveAspectRatio="none" role="img" aria-label="${tr('iLastN',{n})}">
+        <defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6cf2ff"/><stop offset="1" stop-color="#b48cff" stop-opacity=".5"/></linearGradient></defs>
+        <line x1="0" x2="300" y1="120" y2="120" stroke="rgba(190,200,255,.2)" vector-effect="non-scaling-stroke"/>
+        <line x1="0" x2="300" y1="${120-S.best/mx*110}" y2="${120-S.best/mx*110}" stroke="#ffd27a" stroke-dasharray="4 4" vector-effect="non-scaling-stroke" opacity=".7"/>
+        ${bars}
+        <line x1="0" x2="300" y1="${avY}" y2="${avY}" stroke="#ff7ce0" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
+      </svg>
+      <div class="legend"><span><i style="background:#ffd27a"></i>${tr('iBestN',{n:S.best})}</span><span><i style="background:#ff7ce0"></i>${tr('iAvgN',{n:av.toFixed(1)})}</span></div>
+    </div>
+    <div class="panel glass"><h4><span>${tr('iStand')}</span></h4>${tips.map(x=>`<div class="insight">${x}</div>`).join('')}</div>
+    <div class="panel glass"><h4><span>${tr('iCrash')}</span><span>${tr('iCrashes',{n:ct})}</span></h4>
+      <div class="stack"><i style="width:${ct?(C.top||0)/ct*100:0}%;background:#ff7ce0"></i><i style="width:${ct?(C.bottom||0)/ct*100:0}%;background:#6cf2ff"></i><i style="width:${ct?(C.ground||0)/ct*100:0}%;background:#b48cff"></i></div>
+      <div class="legend"><span><i style="background:#ff7ce0"></i>${tr('iTop',{n:C.top||0})}</span><span><i style="background:#6cf2ff"></i>${tr('iBottom',{n:C.bottom||0})}</span><span><i style="background:#b48cff"></i>${tr('iGround',{n:C.ground||0})}</span></div>
+    </div>
+    <div class="panel glass"><h4><span>${tr('iSpread')}</span><span>${tr('iRuns',{n:scores.length})}</span></h4>
+      <div class="dist">${B.map(([l,c])=>`<span>${l}</span><div class="bar"><i style="width:${c/bm*100}%"></i></div><em>${c}</em>`).join('')}</div>
+    </div>`;
+}
+function renderSkins(){
+  $('#skinBank').textContent=S.bank;
+  $('#skinGrid').innerHTML=SKINS.filter(s=>!s.later||S.skins.includes(s.id)).sort((a,b)=>(a.box?1:0)-(b.box?1:0)||a.cost-b.cost).map(s=>{const own=S.skins.includes(s.id),sel=S.skin===s.id;
+    return `<button class="skin${sel?' sel':''}${own?'':' locked'}${s.box?' rar':''}" ${s.box?`style="--rar:${RAR[s.rar||'r'].col}"`:''} data-skin="${s.id}">${ghostSvg(s)}<b>${s.name}</b><small>${sel?tr('sSel'):own?(s.box?tr(rarKey(s)):tr('sPick')):s.box?`${tr(rarKey(s))} · ${tr('sBox')}`:s.lvl&&levelInfo(S.xp).l<s.lvl?tr('sLvl',{n:s.lvl,c:s.cost}):`✦ ${s.cost}`}</small></button>`}).join('');
+}
+function openSheet(id){ if(id==='insSheet')renderInsights(); if(id==='skinSheet')renderSkins(); if(id==='achSheet')renderAch(); if(id==='charSheet')renderChars(); $('#'+id).hidden=false }
+function closeSheets(){document.querySelectorAll('.sheet:not(.gate)').forEach(s=>s.hidden=true); if(state==='menu')renderMenu(); updateBoxBtns()}
+
+/* ---------- Input ---------- */
+function tap(){
+  ensureAudio();
+  const now=performance.now();
+  if(state==='menu')startRun('free');
+  else if(state==='play')flap();
+  else if(state==='offer'&&now-offerAt>450)endRun(true);
+  else if(state==='over'&&now-overAt>350)startRun(lastMode);
+  else if(state==='paused')resume();
+}
+function pause(){if(state!=='play')return;state='paused';show('paused')}
+function resume(){if(state!=='paused')return;state='play';show(null);last=performance.now()}
+app.addEventListener('pointerdown',e=>{
+  if(e.target.closest('button,.sheet,.over-card'))return;
+  if(state==='paused')return;
+  e.preventDefault(); tap();
+});
+window.addEventListener('keydown',e=>{
+  if(document.querySelector('.sheet:not([hidden])')){if(e.key==='Escape'&&$('#termsGate').hidden)closeSheets();return}
+  if(e.code==='Space'||e.code==='ArrowUp'||e.code==='KeyW'||(e.code==='Enter'&&state!=='play'&&document.activeElement===document.body)){
+    if(e.target.closest&&e.target.closest('button')&&e.code!=='Space'&&e.code!=='ArrowUp')return;
+    e.preventDefault(); if(e.repeat)return; tap();
+  }else if(e.code==='Escape'||e.code==='KeyP'){state==='play'?pause():state==='paused'&&resume()}
+});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
+$('#playBtn').onclick=()=>startRun('free');
+$('#againBtn').onclick=()=>startRun(lastMode);
+$('#chalBtn').onclick=()=>startRun('daily');
+$('#achBtn').onclick=()=>openSheet('achSheet');
+$('#todayBtn').onclick=()=>{renderMenu();$('#todaySheet').hidden=false};
+$('#setBtn').onclick=()=>{renderSound();applyI18n();$('#setSheet').hidden=false};
+window.addEventListener('resize',()=>setTimeout(placeMenuBird,50));
+$('#charBtn').onclick=()=>openSheet('charSheet');
+function renderChars(){const L=levelInfo(S.xp).l;
+  $('#charGrid').innerHTML=CHARS.map(c=>{const open=L>=c.lvl,sel=S.char===c.id;return `<button class="skin${sel?' sel':''}${open?'':' locked'}" data-char="${c.id}">${ghostSvg(skin(),c.id)}<b>${c.name}</b>${c.epic?'<small style="color:var(--gold)">★ EPIC</small>':''}<small>${sel?tr('sSel'):open?tr('sPick'):tr('cFrom',{n:c.lvl})}</small></button>`}).join('')}
+$('#charGrid').addEventListener('click',e=>{const b=e.target.closest('[data-char]');if(!b)return;const c=CHARS.find(x=>x.id===b.dataset.char);
+  if(levelInfo(S.xp).l<c.lvl){b.classList.add('shake');setTimeout(()=>b.classList.remove('shake'),400);toast(tr('tCharLocked',{c:c.name,n:c.lvl}));return}
+  S.char=c.id;save();ensureAudio();SFX.shard();renderChars()});
+$('#giftBtn').onclick=()=>{ensureAudio();SFX.shard();closeSheets()};
+function renderAch(){S.ach=S.ach||{};const done=ACH.filter(a=>S.ach[a.id]).length;$('#achCount').textContent=`${done} / ${ACH.length}`;
+  $('#achList').innerHTML=ACH.map(a=>{const[v,n]=a.p(),ok=!!S.ach[a.id],pc=Math.min(v,n)/n*100;return `<div class="ach glass${ok?' ok':''}"><div class="ach-ic">${ok?'✓':Math.floor(pc)+'%'}</div><div class="ach-tx"><b>${a.n}</b><span>${a.d}</span><div class="bar"><i style="width:${ok?100:pc}%"></i></div></div><em>+${a.r} ✦</em></div>`}).join('')}
+const GIFT=[10,15,20,25,30,40,75];
+function dailyGift(){
+  const d=today(); S.login=S.login||{last:null,count:0}; if(S.login.last===d)return;
+  S.login.count=S.login.last===yesterday()?S.login.count+1:1; S.login.last=d;
+  const day=((S.login.count-1)%7)+1, amt=GIFT[day-1]; S.bank+=amt; save();
+  $('#giftDays').innerHTML=GIFT.map((g,i)=>`<div class="gday${i+1<day?' got':''}${i+1===day?' now':''}"><span>${tr('gDay',{n:i+1})}</span><b>${g}</b></div>`).join('');
+  $('#giftAmt').textContent=`+${amt} ✦`; $('#giftSub').textContent=day<7?tr('gSub',{n:day,g:GIFT[day]}):tr('gWeek');
+  if(state==='menu'){renderMenu();$('#giftSheet').hidden=false}
+}
+$('#contBtn').onclick=()=>revive();
+$('#noContBtn').onclick=()=>{if(state==='offer')endRun(false)};
+$('#shareBtn').onclick=()=>openShare();
+$('#menuBox').onclick=$('#overBox').onclick=()=>{resetBox();$('#boxSheet').hidden=false};
+$('#openBoxBtn').onclick=()=>{if($('#openBoxBtn').dataset.done)closeSheets();else openBox()};
+$('#nativeShare').onclick=async()=>{
+  try{if(window.GlowNative&&await GlowNative.share(shareCanvas,shareText()))return;
+    const blob=await new Promise(r=>shareCanvas.toBlob(r,'image/png')); const file=new File([blob],'luma-score.png',{type:'image/png'});
+    if(navigator.canShare&&navigator.canShare({files:[file]}))await navigator.share({files:[file],text:shareText()});
+    else if(navigator.share)await navigator.share({text:shareText()});
+    else throw new Error('geen share');
+  }catch(e){if(e&&e.name==='AbortError')return;toast(tr('tShareFail'))}
+};
+$('#copyText').onclick=()=>{try{navigator.clipboard.writeText(shareText()).then(()=>toast(tr('tCopied')),()=>toast(tr('tCopyFail')))}catch(e){toast(tr('tCopyFail'))}};
+$('#overMenu').onclick=()=>{state='menu';gates=[];picks=[];renderMenu();show('menu')};
+$('#overIns').onclick=()=>openSheet('insSheet');
+$('#insBtn').onclick=()=>openSheet('insSheet');
+$('#skinBtn').onclick=()=>openSheet('skinSheet');
+$('#soundBtn').onclick=()=>{S.sound=!S.sound;save();renderSound();ensureAudio();SFX.score()};
+$('#pauseBtn').onclick=()=>pause();
+$('#resumeBtn').onclick=()=>resume();
+$('#quitBtn').onclick=()=>{state='menu';$('#hud').hidden=true;gates=[];picks=[];renderMenu();show('menu')};
+document.querySelectorAll('[data-close]').forEach(b=>b.onclick=closeSheets);
+$('#skinGrid').addEventListener('click',e=>{
+  const b=e.target.closest('[data-skin]');if(!b)return;const s=SKINS.find(x=>x.id===b.dataset.skin);
+  if(S.skins.includes(s.id)){S.skin=s.id}
+  else if(s.box){b.classList.add('shake');setTimeout(()=>b.classList.remove('shake'),400);toast(tr('tBoxOnly'));return}
+  else if(s.lvl&&levelInfo(S.xp).l<s.lvl){b.classList.add('shake');setTimeout(()=>b.classList.remove('shake'),400);toast(tr('tSkinLvl',{n:s.lvl,s:s.name}));return}
+  else if(S.bank>=s.cost){S.bank-=s.cost;S.skins.push(s.id);S.skin=s.id;ensureAudio();SFX.rec();toast(tr('tUnlocked',{s:s.name}));toasts(checkAch(),2800)}
+  else{b.classList.add('shake');setTimeout(()=>b.classList.remove('shake'),400);toast(tr('tNeed',{n:s.cost-S.bank,s:s.name}));return}
+  save();renderSkins();
+});
+
+/* ---------- Loop ---------- */
+let last=performance.now();
+function loop(now){
+  let dt=Math.min((now-last)/1000,1/30); last=now;
+  if(state!=='paused'){const steps=Math.ceil(dt/(1/120));for(let i=0;i<steps;i++)update(dt/steps)}
+  render(); requestAnimationFrame(loop);
+}
+SKINS.forEach(o=>Object.defineProperty(o,'name',{get:()=>tr('skin_'+o.id)}));
+CHARS.forEach(o=>Object.defineProperty(o,'name',{get:()=>tr('char_'+o.id)}));
+MEDALS.forEach(o=>Object.defineProperty(o,'name',{get:()=>tr('medal_'+o.min)}));
+ZONES.forEach(o=>Object.defineProperty(o,'name',{get:()=>tr('zone_'+o.min)}));
+ACH.forEach(o=>{Object.defineProperty(o,'n',{get:()=>tr('ach_'+o.id+'_n')});Object.defineProperty(o,'d',{get:()=>tr('ach_'+o.id+'_d')})});
+POOL.forEach(o=>{o.t=n=>tr('m_'+o.k,{n})});
+function applyI18n(){
+  document.documentElement.lang=S.lang||'en';
+  document.querySelectorAll('[data-i18n]').forEach(el=>el.textContent=tr(el.dataset.i18n));
+  document.querySelectorAll('[data-i18n-aria]').forEach(el=>el.setAttribute('aria-label',tr(el.dataset.i18nAria)));
+  document.querySelectorAll('[data-i18n-alt]').forEach(el=>el.setAttribute('alt',tr(el.dataset.i18nAlt)));
+  $('#langLbl').textContent=(LANGS.find(l=>l[0]===S.lang)||LANGS[0])[1];
+}
+function renderLang(){$('#langList').innerHTML=LANGS.map(([c,n])=>`<button class="ghost lang-opt${S.lang===c?' sel':''}" data-lang="${c}"><span>${n}</span><small>${c}</small></button>`).join('')}
+$('#langBtn').onclick=()=>{$('#setSheet').hidden=true;renderLang();$('#langSheet').hidden=false};
+$('#langList').addEventListener('click',e=>{const b=e.target.closest('[data-lang]');if(!b)return;S.lang=b.dataset.lang;save();applyI18n();renderLang();renderMenu();ensureAudio();SFX.shard();setTimeout(closeSheets,250)});
+if(levelInfo(S.xp).l<chr().lvl){S.char='spook';save()}
+const TERMS_V=1;
+function termsOf(){return TERMS[S.lang]||TERMS.en}
+function renderTerms(){const T=termsOf();$('#termsBody').innerHTML=`<p class="upd">${T.u}</p><p>${T.short}</p>`+T.s.map(([h,p])=>`<h3>${h}</h3><p>${p.replace('atomorphlabs@gmail.com','<a href="mailto:atomorphlabs@gmail.com">atomorphlabs@gmail.com</a>')}</p>`).join('')}
+function renderGate(){$('#gateText').textContent=termsOf().short;$('#gateLangs').innerHTML=LANGS.map(([c])=>`<button class="${S.lang===c?'sel':''}" data-gl="${c}">${c}</button>`).join('')}
+$('#termsBtn').onclick=()=>{renderTerms();$('#setSheet').hidden=true;$('#termsSheet').hidden=false};
+$('#gateFull').onclick=()=>{renderTerms();$('#termsSheet').hidden=false};
+$('#gateLangs').addEventListener('click',e=>{const b=e.target.closest('[data-gl]');if(!b)return;S.lang=b.dataset.gl;save();applyI18n();renderGate();renderMenu()});
+$('#gateOk').onclick=()=>{S.terms={v:TERMS_V,at:new Date().toISOString()};save();$('#termsGate').hidden=true;$('#termsSheet').hidden=true;ensureAudio();SFX.shard()};
+if(!(S.terms&&S.terms.v>=TERMS_V)){renderGate();$('#termsGate').hidden=false}
+applyI18n();
+resize(); ensureDaily(); renderMenu(); requestAnimationFrame(loop); setTimeout(dailyGift,600);
+window.__luma={get power(){return power},set power(v){power=v},get state(){return state},tap,get run(){return run},get S(){return S},get bird(){return bird},get gates(){return gates},flap:()=>state==="play"&&flap()};
+
+// --- Web app (PWA): install button + offline support ---
+Object.assign(I18N.en,{installApp:'Install app',installed:'Glowdrift is installed'});
+Object.assign(I18N.nl,{installApp:'Installeer als app',installed:'Glowdrift is geïnstalleerd'});
+Object.assign(I18N.fr,{installApp:"Installer l'appli",installed:'Glowdrift est installé'});
+Object.assign(I18N.de,{installApp:'Als App installieren',installed:'Glowdrift ist installiert'});
+Object.assign(I18N.es,{installApp:'Instalar como app',installed:'Glowdrift está instalado'});
+Object.assign(I18N.pt,{installApp:'Instalar como app',installed:'Glowdrift está instalado'});
+(function(){
+  const b=document.getElementById('installBtn');if(!b)return;
+  b.querySelector('span').textContent=tr('installApp');
+  let ev=null;
+  window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();ev=e;b.hidden=false});
+  window.addEventListener('appinstalled',()=>{ev=null;b.hidden=true;try{toast(tr('installed'))}catch(_){}});
+  b.onclick=async()=>{if(!ev)return;ev.prompt();try{await ev.userChoice}catch(_){}ev=null;b.hidden=true};
+  if(!window.Capacitor&&'serviceWorker' in navigator&&window.isSecureContext)
+    window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+})();
+
+window.GlowGame={onBack(){if(!$('#termsGate').hidden)return false;if([...document.querySelectorAll('.sheet')].some(s=>!s.hidden)){closeSheets();return true}if(state==='play'){pause();return true}if(state==='paused'){resume();return true}if(state==='offer'){$('#noContBtn').click();return true}if(state==='over'){$('#overMenu').click();return true}return false},onPause(){pause()},get state(){return state}};
+})();
+</script>
+
+</html>
