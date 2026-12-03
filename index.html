@@ -276,6 +276,9 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .daily{box-sizing:border-box;width:min(100%,380px);display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:12px 16px;border-radius:18px;text-align:left;border:1px solid rgba(255,210,122,.4)}
 .daily-k{font-family:var(--f-display);font-size:13px;letter-spacing:.06em;color:var(--gold)}
 .daily-v{font-size:12px;color:var(--muted);font-weight:600}
+.daily-s{display:flex;align-items:center;gap:8px;width:100%;margin-top:5px;font-size:12px;font-weight:700;color:var(--gold)}
+.daily-s .cs-bar{flex:1;height:5px;border-radius:9px;background:rgba(255,255,255,.1);overflow:hidden}
+.daily-s .cs-bar i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#ffd27a,#ff8fd8);box-shadow:0 0 10px rgba(255,210,122,.7);transition:width .6s}
 .box-btn{padding:12px 18px;border-radius:999px;border:1px solid rgba(255,210,122,.6);background:linear-gradient(90deg,rgba(255,210,122,.22),rgba(255,124,224,.22));font-weight:800;color:var(--gold);animation:glow 1.4s ease-in-out infinite}
 .offer-btn{position:relative;width:170px;height:170px;border-radius:50%;border:0;margin:14px 0;background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.3),transparent 60%),linear-gradient(135deg,var(--accent),var(--violet));color:var(--ink);display:grid;place-items:center;box-shadow:0 0 60px rgba(108,242,255,.4)}
 .offer-btn .ring{position:absolute;inset:-14px;width:calc(100% + 28px);height:calc(100% + 28px);transform:rotate(-90deg);overflow:visible}
@@ -461,7 +464,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
   <section class="sheet" id="todaySheet" hidden>
     <div class="sheet-head"><h2 data-i18n="today"></h2><button class="icon-btn" data-close data-i18n-aria="close" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     <div class="sheet-body">
-      <button class="daily glass" id="chalBtn"><span class="daily-k" data-i18n="dTitle"></span><span class="daily-v" id="chalInfo"></span></button>
+      <button class="daily glass" id="chalBtn"><span class="daily-k" data-i18n="dTitle"></span><span class="daily-v" id="chalInfo"></span><span class="daily-s" id="chalStreak"></span></button>
       <div class="missions glass" id="mMissions"></div>
     </div>
   </section>
@@ -521,7 +524,7 @@ hour:"You play best around {h}:00, averaging {a} points per run.",o10Low:"{n}% o
 sSel:"Selected",sPick:"Select",sBox:"From mystery box",sLvl:"Level {n} · ✦ {c}",cFrom:"From level {n}",
 tCharLocked:"{c} unlocks at level {n}",tBoxOnly:"This skin only comes from a mystery box",tSkinLvl:"Reach level {n} to buy {s}",tUnlocked:"{s} unlocked",tNeed:"You need {n} more ✦ for {s}",
 tShareFail:"Sharing doesn't work here. Save the card or copy the text.",tCopied:"Text copied",tCopyFail:"Copying doesn't work here",
-gDay:"Day {n}",gSub:"Day {n} in a row. Come back tomorrow for {g} ✦.",gWeek:"A full week! Tomorrow the streak starts over."
+gDay:"Day {n}",gSub:"Day {n} in a row. Come back tomorrow for {g} ✦.",gWeek:"A full week! Tomorrow the streak starts over.",csStart:"Play 5 days in a row for +100 ✦",csLine:"Streak: day {n} · day {d} gives +{r} ✦",csReward:"{n}-day challenge streak! +{r} ✦"
 },"Mist|Pumpkin|Lilac|Mint|Moonlight|Shade|Aurora|Stardust|Cherry|Lavender|Lemon|Seafoam|Party|Forest Spirit|Ghost Cat|Little Devil|Little Angel|Little Witch|Robo|Mister|Starlet|Candy Cane|Deep Sea|Firefly|Night Owl|Rose Petal|King|Cosmos",
 "Ghostie|Glimmer|Jelly|Owlet|Bumble|Flying Fish|Slimey|Dragonling|Jet Penguin|Phoenix|UFO Pilot",
 "First flight~Play your first run|Quartz~Score 10 points in one run|Sapphire~Score 25 points in one run|Ruby~Score 50 points in one run|Diamond~Score 100 points in one run|Sharpshooter~Get a perfect streak of 5|Daredevil~Skim past a gate 20 times|Unstoppable~Smash 5 gates in one run|Stayer~Play 50 runs|Loyal spirit~Play 3 days in a row|Spooky week~Play 7 days in a row|Collector~Own 5 skins|Wardrobe~Own 15 skins|Day tripper~Play 5 daily challenges|Treasure hunter~Open 3 mystery boxes|Seasoned flyer~Reach level 10"),
@@ -551,7 +554,7 @@ hour:"Je speelt het best rond {h}:00, met gemiddeld {a} punten per run.",o10Low:
 sSel:"Gekozen",sPick:"Kies",sBox:"Uit mysteriekistje",sLvl:"Level {n} · ✦ {c}",cFrom:"Vanaf level {n}",
 tCharLocked:"{c} speel je vrij op level {n}",tBoxOnly:"Deze skin zit alleen in een mysteriekistje",tSkinLvl:"Bereik level {n} om {s} te kopen",tUnlocked:"{s} ontgrendeld",tNeed:"Nog {n} ✦ nodig voor {s}",
 tShareFail:"Delen lukt hier niet. Sla de kaart op of kopieer de tekst.",tCopied:"Tekst gekopieerd",tCopyFail:"Kopiëren lukt hier niet",
-gDay:"Dag {n}",gSub:"Dag {n} op rij. Kom morgen terug voor {g} ✦.",gWeek:"Een volle week! Morgen begint de reeks opnieuw."
+gDay:"Dag {n}",gSub:"Dag {n} op rij. Kom morgen terug voor {g} ✦.",gWeek:"Een volle week! Morgen begint de reeks opnieuw.",csStart:"Speel 5 dagen op rij voor +100 ✦",csLine:"Reeks: dag {n} · dag {d} geeft +{r} ✦",csReward:"Uitdagingsreeks van {n} dagen! +{r} ✦"
 },"Nevel|Pompoen|Lila|Munt|Maanlicht|Schim|Aurora|Sterrenstof|Kers|Lavendel|Citroen|Zeeschuim|Feestje|Bosgeest|Spookpoes|Duiveltje|Engeltje|Heksje|Robo|Meneer|Sterretje|Zuurstok|Diepzee|Vuurvlieg|Nachtuil|Rozenblad|Koning|Kosmos",
 "Spookje|Glimmer|Kwalletje|Uiltje|Bijtje|Vliegvis|Slijmpje|Draakje|Jetpinguïn|Feniks|Ufopiloot",
 "Eerste vlucht~Speel je eerste run|Kwarts~Haal 10 punten in één run|Saffier~Haal 25 punten in één run|Robijn~Haal 50 punten in één run|Diamant~Haal 100 punten in één run|Scherpschutter~Haal een perfect-reeks van 5|Durfal~Scheer 20× rakelings langs een poort|Onstuitbaar~Breek 5 poorten in één run|Volhouder~Speel 50 runs|Trouwe geest~Speel 3 dagen op rij|Spookweek~Speel 7 dagen op rij|Verzamelaar~Bezit 5 skins|Garderobe~Bezit 15 skins|Dagjesmens~Speel 5 dagelijkse uitdagingen|Schatzoeker~Open 3 mysteriekistjes|Ervaren vlieger~Bereik level 10"),
@@ -581,7 +584,7 @@ hour:"Tu joues le mieux vers {h}:00, avec en moyenne {a} points par partie.",o10
 sSel:"Choisi",sPick:"Choisir",sBox:"Coffre mystère",sLvl:"Niveau {n} · ✦ {c}",cFrom:"Dès le niveau {n}",
 tCharLocked:"{c} se débloque au niveau {n}",tBoxOnly:"Ce skin ne s’obtient que dans un coffre mystère",tSkinLvl:"Atteins le niveau {n} pour acheter {s}",tUnlocked:"{s} débloqué",tNeed:"Il te manque {n} ✦ pour {s}",
 tShareFail:"Le partage ne fonctionne pas ici. Enregistre la carte ou copie le texte.",tCopied:"Texte copié",tCopyFail:"La copie ne fonctionne pas ici",
-gDay:"Jour {n}",gSub:"Jour {n} d’affilée. Reviens demain pour {g} ✦.",gWeek:"Une semaine complète ! Demain, la série recommence."
+gDay:"Jour {n}",gSub:"Jour {n} d’affilée. Reviens demain pour {g} ✦.",gWeek:"Une semaine complète ! Demain, la série recommence.",csStart:"Joue 5 jours d’affilée pour +100 ✦",csLine:"Série : jour {n} · le jour {d} rapporte +{r} ✦",csReward:"Série de défis de {n} jours ! +{r} ✦"
 },"Brume|Citrouille|Lilas|Menthe|Clair de lune|Ombre|Aurore|Poussière d’étoiles|Cerise|Lavande|Citron|Écume|Fête|Esprit des bois|Chat fantôme|Petit diable|Petit ange|Petite sorcière|Robo|Monsieur|Étoile|Sucre d’orge|Abysses|Luciole|Chouette de nuit|Pétale de rose|Roi|Cosmos",
 "Fantômet|Lueur|Méduse|Chouette|Abeille|Poisson volant|Gluant|Dragonnet|Pingouin-fusée|Phénix|Pilote d’OVNI",
 "Premier vol~Joue ta première partie|Quartz~Marque 10 points en une partie|Saphir~Marque 25 points en une partie|Rubis~Marque 50 points en une partie|Diamant~Marque 100 points en une partie|Tireur d’élite~Fais une série parfaite de 5|Casse-cou~Frôle une porte 20 fois|Inarrêtable~Brise 5 portes en une partie|Endurant~Joue 50 parties|Esprit fidèle~Joue 3 jours d’affilée|Semaine hantée~Joue 7 jours d’affilée|Collectionneur~Possède 5 skins|Garde-robe~Possède 15 skins|Habitué~Joue 5 défis du jour|Chasseur de trésors~Ouvre 3 coffres mystère|Pilote confirmé~Atteins le niveau 10"),
@@ -611,7 +614,7 @@ hour:"Du spielst am besten gegen {h}:00 Uhr, mit im Schnitt {a} Punkten pro Rund
 sSel:"Gewählt",sPick:"Wählen",sBox:"Aus der Mysterybox",sLvl:"Level {n} · ✦ {c}",cFrom:"Ab Level {n}",
 tCharLocked:"{c} wird auf Level {n} freigeschaltet",tBoxOnly:"Diesen Skin gibt es nur in einer Mysterybox",tSkinLvl:"Erreiche Level {n}, um {s} zu kaufen",tUnlocked:"{s} freigeschaltet",tNeed:"Dir fehlen {n} ✦ für {s}",
 tShareFail:"Teilen klappt hier nicht. Speichere die Karte oder kopiere den Text.",tCopied:"Text kopiert",tCopyFail:"Kopieren klappt hier nicht",
-gDay:"Tag {n}",gSub:"Tag {n} in Folge. Komm morgen für {g} ✦ wieder.",gWeek:"Eine ganze Woche! Morgen beginnt die Serie neu."
+gDay:"Tag {n}",gSub:"Tag {n} in Folge. Komm morgen für {g} ✦ wieder.",gWeek:"Eine ganze Woche! Morgen beginnt die Serie neu.",csStart:"Spiele 5 Tage in Folge für +100 ✦",csLine:"Serie: Tag {n} · Tag {d} bringt +{r} ✦",csReward:"{n}-Tage-Challenge-Serie! +{r} ✦"
 },"Nebel|Kürbis|Flieder|Minze|Mondlicht|Schatten|Aurora|Sternenstaub|Kirsche|Lavendel|Zitrone|Meerschaum|Party|Waldgeist|Geisterkatze|Teufelchen|Engelchen|Hexchen|Robo|Herr Zylinder|Sternchen|Zuckerstange|Tiefsee|Glühwürmchen|Nachteule|Rosenblatt|König|Kosmos",
 "Geistchen|Glimmer|Qualle|Eulchen|Bienchen|Flugfisch|Schleimi|Drachenkind|Düsenpinguin|Phönix|UFO-Pilot",
 "Erster Flug~Spiel deine erste Runde|Quarz~Erziele 10 Punkte in einer Runde|Saphir~Erziele 25 Punkte in einer Runde|Rubin~Erziele 50 Punkte in einer Runde|Diamant~Erziele 100 Punkte in einer Runde|Scharfschütze~Schaffe eine Perfekt-Serie von 5|Draufgänger~Flieg 20× knapp an einem Tor vorbei|Unaufhaltsam~Zerbrich 5 Tore in einer Runde|Durchhalter~Spiele 50 Runden|Treuer Geist~Spiele 3 Tage in Folge|Spukwoche~Spiele 7 Tage in Folge|Sammler~Besitze 5 Skins|Kleiderschrank~Besitze 15 Skins|Stammgast~Spiele 5 Tages-Challenges|Schatzsucher~Öffne 3 Mysteryboxen|Erfahrener Flieger~Erreiche Level 10"),
@@ -641,7 +644,7 @@ hour:"Juegas mejor hacia las {h}:00, con una media de {a} puntos por partida.",o
 sSel:"Elegida",sPick:"Elegir",sBox:"De la caja misteriosa",sLvl:"Nivel {n} · ✦ {c}",cFrom:"Desde el nivel {n}",
 tCharLocked:"{c} se desbloquea en el nivel {n}",tBoxOnly:"Esta skin solo sale en una caja misteriosa",tSkinLvl:"Llega al nivel {n} para comprar {s}",tUnlocked:"{s} desbloqueada",tNeed:"Te faltan {n} ✦ para {s}",
 tShareFail:"Compartir no funciona aquí. Guarda la tarjeta o copia el texto.",tCopied:"Texto copiado",tCopyFail:"Copiar no funciona aquí",
-gDay:"Día {n}",gSub:"Día {n} seguido. Vuelve mañana por {g} ✦.",gWeek:"¡Una semana entera! Mañana la racha empieza de nuevo."
+gDay:"Día {n}",gSub:"Día {n} seguido. Vuelve mañana por {g} ✦.",gWeek:"¡Una semana entera! Mañana la racha empieza de nuevo.",csStart:"Juega 5 días seguidos y gana +100 ✦",csLine:"Racha: día {n} · el día {d} da +{r} ✦",csReward:"¡Racha de retos de {n} días! +{r} ✦"
 },"Niebla|Calabaza|Lila|Menta|Luz de luna|Sombra|Aurora|Polvo estelar|Cereza|Lavanda|Limón|Espuma|Fiesta|Espíritu del bosque|Gato fantasma|Diablillo|Angelito|Brujita|Robo|Señor|Estrellita|Bastón de caramelo|Mar profundo|Luciérnaga|Búho nocturno|Pétalo de rosa|Rey|Cosmos",
 "Fantasmita|Destello|Medusa|Buhíto|Abejita|Pez volador|Gelatina|Dragoncito|Pingüino cohete|Fénix|Piloto OVNI",
 "Primer vuelo~Juega tu primera partida|Cuarzo~Consigue 10 puntos en una partida|Zafiro~Consigue 25 puntos en una partida|Rubí~Consigue 50 puntos en una partida|Diamante~Consigue 100 puntos en una partida|Francotirador~Logra una racha perfecta de 5|Temerario~Roza una puerta 20 veces|Imparable~Rompe 5 puertas en una partida|Constante~Juega 50 partidas|Espíritu fiel~Juega 3 días seguidos|Semana fantasma~Juega 7 días seguidos|Coleccionista~Ten 5 skins|Armario~Ten 15 skins|Asiduo~Juega 5 retos diarios|Cazatesoros~Abre 3 cajas misteriosas|Piloto experto~Llega al nivel 10"),
@@ -671,7 +674,7 @@ hour:"Você joga melhor por volta das {h}:00, com média de {a} pontos por parti
 sSel:"Escolhida",sPick:"Escolher",sBox:"Da caixa misteriosa",sLvl:"Nível {n} · ✦ {c}",cFrom:"A partir do nível {n}",
 tCharLocked:"{c} é desbloqueado no nível {n}",tBoxOnly:"Esta skin só vem em uma caixa misteriosa",tSkinLvl:"Chegue ao nível {n} para comprar {s}",tUnlocked:"{s} desbloqueada",tNeed:"Faltam {n} ✦ para {s}",
 tShareFail:"Compartilhar não funciona aqui. Salve o cartão ou copie o texto.",tCopied:"Texto copiado",tCopyFail:"Copiar não funciona aqui",
-gDay:"Dia {n}",gSub:"Dia {n} seguido. Volte amanhã para ganhar {g} ✦.",gWeek:"Uma semana inteira! Amanhã a sequência recomeça."
+gDay:"Dia {n}",gSub:"Dia {n} seguido. Volte amanhã para ganhar {g} ✦.",gWeek:"Uma semana inteira! Amanhã a sequência recomeça.",csStart:"Jogue 5 dias seguidos e ganhe +100 ✦",csLine:"Sequência: dia {n} · o dia {d} dá +{r} ✦",csReward:"Sequência de desafios de {n} dias! +{r} ✦"
 },"Névoa|Abóbora|Lilás|Menta|Luar|Sombra|Aurora|Poeira estelar|Cereja|Lavanda|Limão|Espuma do mar|Festa|Espírito da floresta|Gato fantasma|Diabinho|Anjinho|Bruxinha|Robô|Senhor|Estrelinha|Bengala doce|Mar profundo|Vaga-lume|Coruja noturna|Pétala de rosa|Rei|Cosmos",
 "Fantasminha|Brilho|Água-viva|Corujinha|Abelhinha|Peixe-voador|Gosminha|Dragãozinho|Pinguim a jato|Fênix|Piloto de OVNI",
 "Primeiro voo~Jogue sua primeira partida|Quartzo~Faça 10 pontos em uma partida|Safira~Faça 25 pontos em uma partida|Rubi~Faça 50 pontos em uma partida|Diamante~Faça 100 pontos em uma partida|Atirador de elite~Faça uma sequência perfeita de 5|Destemido~Passe raspando por um portal 20 vezes|Imparável~Quebre 5 portais em uma partida|Persistente~Jogue 50 partidas|Espírito fiel~Jogue 3 dias seguidos|Semana assombrada~Jogue 7 dias seguidos|Colecionador~Tenha 5 skins|Guarda-roupa~Tenha 15 skins|Frequentador~Jogue 5 desafios diários|Caçador de tesouros~Abra 3 caixas misteriosas|Piloto experiente~Chegue ao nível 10"),
@@ -751,7 +754,7 @@ const KEY='luma.glide.v1';
 const dayStr=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const today=()=>dayStr(new Date());
 const yesterday=()=>{const d=new Date();d.setDate(d.getDate()-1);return dayStr(d)};
-function fresh(){return{best:0,runs:[],total:0,bank:0,earned:0,perfects:0,nears:0,playMs:0,xp:0,skins:['lumen'],skin:'lumen',char:'spook',lang:'en',sound:true,streak:{last:null,count:0,max:0},causes:{top:0,bottom:0,ground:0},daily:null,boxes:0,chal:null,ach:{},login:null,boxOpened:0,maxCombo:0,maxBroken:0,dailyRuns:0}}
+function fresh(){return{best:0,runs:[],total:0,bank:0,earned:0,perfects:0,nears:0,playMs:0,xp:0,skins:['lumen'],skin:'lumen',char:'spook',lang:'en',sound:true,streak:{last:null,count:0,max:0},causes:{top:0,bottom:0,ground:0},daily:null,boxes:0,chal:null,ach:{},login:null,boxOpened:0,maxCombo:0,maxBroken:0,dailyRuns:0,cstreak:{last:null,count:0,max:0}}}
 let S;
 try{S=Object.assign(fresh(),JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){S=fresh()}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
@@ -926,10 +929,11 @@ function endRun(quick){
   for(const m of S.daily.m){const p=POOL.find(q=>q.k===m.k);if(m.done)continue;m.p=p.mode==='max'?Math.max(m.p,val[m.k]):m.p+val[m.k];if(m.p>=m.n){m.p=m.n;m.done=true;S.bank+=25;done.push(p.t(m.n))}}
   let boxNew=false; if(S.total%5===0){S.boxes=(S.boxes||0)+1;boxNew=true}
   S.maxCombo=Math.max(S.maxCombo||0,run.maxCombo); S.maxBroken=Math.max(S.maxBroken||0,run.broken||0); if(run.mode==='daily')S.dailyRuns=(S.dailyRuns||0)+1;
+  let csR=0; if(run.mode==='daily'){const c=S.cstreak||(S.cstreak={last:null,count:0,max:0});if(c.last!==d){c.count=c.last===yesterday()?c.count+1:1;c.last=d;c.max=Math.max(c.max,c.count);if(c.count%5===0){csR=c.count/5*100;S.bank+=csR}}}
   const achMsgs=checkAch();
   save();
   lastResult={s,prevBest,isRec,gain,before,after,mode:run.mode,perfect:run.perfect,shards:run.shards,maxCombo:run.maxCombo};
-  const msgs=done.map(txt=>tr('tMission',{m:txt})); if(boxNew)msgs.push(tr('tBoxEarned')); if(lvGain>0){msgs.unshift(tr('tLevel',{n:after.l,g:20*lvGain}));CHARS.filter(c=>c.lvl>before.l&&c.lvl<=after.l).forEach(c=>msgs.splice(1,0,tr('tNewChar',{c:c.name})))} msgs.push(...achMsgs);
+  const msgs=done.map(txt=>tr('tMission',{m:txt})); if(boxNew)msgs.push(tr('tBoxEarned')); if(lvGain>0){msgs.unshift(tr('tLevel',{n:after.l,g:20*lvGain}));CHARS.filter(c=>c.lvl>before.l&&c.lvl<=after.l).forEach(c=>msgs.splice(1,0,tr('tNewChar',{c:c.name})))} msgs.push(...achMsgs); if(csR)msgs.unshift(tr('csReward',{n:S.cstreak.count,r:csR}));
   msgs.forEach((m,i)=>setTimeout(()=>toast(m),300+i*2700));
   $('#hud').hidden=true;
   if(quick){startRun(run.mode);return}
@@ -1349,6 +1353,8 @@ function renderMenu(){
   $('#mMissions').innerHTML=missionsHtml(); renderSound(); updateBoxBtns();
   ensureDaily(); const open=S.daily.m.filter(m=>!m.done).length; const tb=$('#todayBadge'); tb.hidden=!open; tb.textContent=open; placeMenuBird();
   $('#chalInfo').textContent=S.chal&&S.chal.date===today()?tr(S.chal.tries===1?'dBest1':'dBest',{b:S.chal.best,n:S.chal.tries}):tr('dSub');
+  const cs=S.cstreak||{}, csN=cs.last===today()||cs.last===yesterday()?cs.count:0, csD=(Math.floor(csN/5)+1)*5;
+  $('#chalStreak').innerHTML=csN?`<span>${tr('csLine',{n:csN,d:csD,r:csD/5*100})}</span><span class="cs-bar"><i style="width:${(csN-(csD-5))/5*100}%"></i></span>`:`<span>${tr('csStart')}</span>`;
 }
 function renderSound(){$('#soundLbl').textContent=S.sound?tr('soundOn'):tr('soundOff');$('#soundWave').style.display=S.sound?'':'none';$('#soundBtn').setAttribute('aria-pressed',S.sound)}
 function updateBoxBtns(){$('#menuBox').hidden=!(S.boxes>0);const el=$('#overBox');el.hidden=!(S.boxes>0);el.textContent=S.boxes>1?tr('boxOpenN',{n:S.boxes}):tr('boxOpen')}
