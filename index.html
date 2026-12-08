@@ -358,6 +358,11 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .terms-body h3{margin:6px 0 0;font-family:var(--f-display);font-size:14px;letter-spacing:.02em}
 .terms-body p{margin:0;color:var(--muted)}
 .terms-body .upd{font-size:12px}
+.buy-card{align-items:center;text-align:center;animation:buyPop .32s cubic-bezier(.2,1.3,.4,1) both;box-shadow:0 0 0 1px rgba(255,255,255,.08) inset,0 20px 70px rgba(108,242,255,.18)}
+.buy-card .orb{width:92px;height:115px;filter:drop-shadow(0 0 22px var(--glowc,rgba(108,242,255,.5)))}
+.buy-price{display:flex;align-items:center;gap:8px;font-family:var(--f-display);font-weight:800;font-size:30px;color:var(--accent);text-shadow:0 0 18px rgba(108,242,255,.55);font-variant-numeric:tabular-nums}
+.buy-btns{width:100%;flex-wrap:nowrap}.buy-btns>button{flex:1;justify-content:center}
+@keyframes buyPop{from{opacity:0;transform:scale(.88) translateY(14px)}}
 .sheet.gate{z-index:20;justify-content:center;align-items:center;background:rgba(7,8,26,.86)}
 .gate-card{width:min(100%,400px);max-height:100%;overflow-y:auto;padding:22px 20px;border-radius:24px;display:flex;flex-direction:column;gap:14px;box-sizing:border-box}
 .gate-card h2{margin:0;font-family:var(--f-display);font-size:22px}
@@ -496,6 +501,10 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
     <div class="gate-card glass"><div class="gate-langs" id="gateLangs"></div><h2 id="gateTitle" data-i18n="tGate"></h2><p class="gate-text" id="gateText"></p><button class="link-btn" id="gateFull" data-i18n="tReadFull"></button><button class="cta" id="gateOk" data-i18n="tAgree"></button><p class="dev-line">© 2026 Atomorph Labs · <a href="mailto:atomorphlabs@gmail.com">atomorphlabs@gmail.com</a></p></div>
   </section>
 
+  <section class="sheet gate" id="buyGate" hidden role="dialog" aria-modal="true" aria-labelledby="buyTitle" style="z-index:22">
+    <div class="gate-card glass buy-card"><div id="buyOrb"></div><h2 id="buyTitle"></h2><div class="buy-price"><span class="gem">✦</span><span id="buyCost">0</span></div><p class="gate-text" id="buyAfter"></p><div class="btns buy-btns"><button class="ghost" id="buyNo" data-i18n="bCancel"></button><button class="cta" id="buyYes" data-i18n="bBuy"></button></div></div>
+  </section>
+
   <section class="sheet" id="skinSheet" hidden>
     <div class="sheet-head"><h2 data-i18n="skins"></h2><span class="chip"><span class="gem">✦</span><span id="skinBank">0</span></span><button class="icon-btn" data-close data-i18n-aria="close" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     <div class="sheet-body"><div class="skins" id="skinGrid"></div></div>
@@ -534,7 +543,7 @@ iStand:"What stands out",iCrash:"Where you crash",iCrashes:"{n} crashes",iTop:"T
 trUp:"Your last 5 runs score {n}% higher on average than the 5 before. You're on the rise.",trDown:"Your last 5 runs score {n}% lower than the 5 before. A short break often helps you find your rhythm again.",trWait:"After 10 runs you'll see your trend here. {n} to go.",
 cTop:"{n}% of your crashes are into the top pillar. Tap a bit later and let your character sink a little more.",cBottom:"{n}% of your crashes are into the bottom pillar. Tap just a little earlier before you reach the gap.",cGround:"{n}% of your crashes end on the ground. Keep a calm, steady tapping rhythm.",
 hour:"You play best around {h}:00, averaging {a} points per run.",o10Low:"{n}% of your runs reach 10 points or more. Aim for the middle of each gap: that gives perfect passes and extra crystals.",o10Good:"{n}% of your runs reach 10 points or more. Nicely consistent.",
-sSel:"Selected",sPick:"Select",sBox:"From mystery box",sLvl:"Level {n} · ✦ {c}",cFrom:"From level {n}",
+bTitle:"Buy {s}?",bAfter:"You’ll have {n} ✦ left",bBuy:"Buy",bCancel:"Cancel",sSel:"Selected",sPick:"Select",sBox:"From mystery box",sLvl:"Level {n} · ✦ {c}",cFrom:"From level {n}",
 tCharLocked:"{c} unlocks at level {n}",tBoxOnly:"This skin only comes from a mystery box",tSkinLvl:"Reach level {n} to buy {s}",tUnlocked:"{s} unlocked",tNeed:"You need {n} more ✦ for {s}",
 tShareFail:"Sharing doesn't work here. Save the card or copy the text.",tCopied:"Text copied",tCopyFail:"Copying doesn't work here",
 gDay:"Day {n}",gSub:"Day {n} in a row. Come back tomorrow for {g} ✦.",gWeek:"A full week! Tomorrow the streak starts over."
@@ -564,7 +573,7 @@ iStand:"Wat valt op",iCrash:"Waar je crasht",iCrashes:"{n} crashes",iTop:"Bovens
 trUp:"Je laatste 5 runs scoren gemiddeld {n}% hoger dan de 5 daarvoor. Je zit in een stijgende lijn.",trDown:"Je laatste 5 runs scoren {n}% lager dan de 5 daarvoor. Een korte pauze helpt vaak om je ritme terug te vinden.",trWait:"Na 10 runs zie je hier je trend. Nog {n} te gaan.",
 cTop:"{n}% van je crashes is tegen de bovenste pilaar. Tik iets later en laat je karakter wat meer zakken.",cBottom:"{n}% van je crashes is tegen de onderste pilaar. Tik net iets eerder voor je de opening bereikt.",cGround:"{n}% van je crashes eindigt op de bodem. Houd een rustig, gelijkmatig tikritme aan.",
 hour:"Je speelt het best rond {h}:00, met gemiddeld {a} punten per run.",o10Low:"{n}% van je runs haalt 10 punten of meer. Mik op het midden van elke opening: dat geeft perfecte passages en extra kristallen.",o10Good:"{n}% van je runs haalt 10 punten of meer. Mooi consistent.",
-sSel:"Gekozen",sPick:"Kies",sBox:"Uit mysteriekistje",sLvl:"Level {n} · ✦ {c}",cFrom:"Vanaf level {n}",
+bTitle:"{s} kopen?",bAfter:"Daarna heb je nog {n} ✦",bBuy:"Kopen",bCancel:"Annuleren",sSel:"Gekozen",sPick:"Kies",sBox:"Uit mysteriekistje",sLvl:"Level {n} · ✦ {c}",cFrom:"Vanaf level {n}",
 tCharLocked:"{c} speel je vrij op level {n}",tBoxOnly:"Deze skin zit alleen in een mysteriekistje",tSkinLvl:"Bereik level {n} om {s} te kopen",tUnlocked:"{s} ontgrendeld",tNeed:"Nog {n} ✦ nodig voor {s}",
 tShareFail:"Delen lukt hier niet. Sla de kaart op of kopieer de tekst.",tCopied:"Tekst gekopieerd",tCopyFail:"Kopiëren lukt hier niet",
 gDay:"Dag {n}",gSub:"Dag {n} op rij. Kom morgen terug voor {g} ✦.",gWeek:"Een volle week! Morgen begint de reeks opnieuw."
@@ -594,7 +603,7 @@ iStand:"À retenir",iCrash:"Où tu t’écrases",iCrashes:"{n} chutes",iTop:"Pil
 trUp:"Tes 5 dernières parties font en moyenne {n}% de plus que les 5 précédentes. Tu progresses.",trDown:"Tes 5 dernières parties font {n}% de moins que les 5 précédentes. Une petite pause aide souvent à retrouver le rythme.",trWait:"Après 10 parties, tu verras ta tendance ici. Encore {n}.",
 cTop:"{n}% de tes chutes sont contre le pilier du haut. Touche un peu plus tard et laisse ton personnage descendre davantage.",cBottom:"{n}% de tes chutes sont contre le pilier du bas. Touche un peu plus tôt avant d’atteindre l’ouverture.",cGround:"{n}% de tes chutes finissent au sol. Garde un rythme calme et régulier.",
 hour:"Tu joues le mieux vers {h}:00, avec en moyenne {a} points par partie.",o10Low:"{n}% de tes parties atteignent 10 points ou plus. Vise le milieu de chaque ouverture : passages parfaits et cristaux en bonus.",o10Good:"{n}% de tes parties atteignent 10 points ou plus. Belle régularité.",
-sSel:"Choisi",sPick:"Choisir",sBox:"Coffre mystère",sLvl:"Niveau {n} · ✦ {c}",cFrom:"Dès le niveau {n}",
+bTitle:"Acheter {s} ?",bAfter:"Il te restera {n} ✦",bBuy:"Acheter",bCancel:"Annuler",sSel:"Choisi",sPick:"Choisir",sBox:"Coffre mystère",sLvl:"Niveau {n} · ✦ {c}",cFrom:"Dès le niveau {n}",
 tCharLocked:"{c} se débloque au niveau {n}",tBoxOnly:"Ce skin ne s’obtient que dans un coffre mystère",tSkinLvl:"Atteins le niveau {n} pour acheter {s}",tUnlocked:"{s} débloqué",tNeed:"Il te manque {n} ✦ pour {s}",
 tShareFail:"Le partage ne fonctionne pas ici. Enregistre la carte ou copie le texte.",tCopied:"Texte copié",tCopyFail:"La copie ne fonctionne pas ici",
 gDay:"Jour {n}",gSub:"Jour {n} d’affilée. Reviens demain pour {g} ✦.",gWeek:"Une semaine complète ! Demain, la série recommence."
@@ -624,7 +633,7 @@ iStand:"Was auffällt",iCrash:"Wo du crashst",iCrashes:"{n} Crashs",iTop:"Obere 
 trUp:"Deine letzten 5 Runden liegen im Schnitt {n}% über den 5 davor. Es geht aufwärts.",trDown:"Deine letzten 5 Runden liegen {n}% unter den 5 davor. Eine kurze Pause hilft oft, den Rhythmus wiederzufinden.",trWait:"Nach 10 Runden siehst du hier deinen Trend. Noch {n}.",
 cTop:"{n}% deiner Crashs sind an der oberen Säule. Tippe etwas später und lass deine Figur mehr sinken.",cBottom:"{n}% deiner Crashs sind an der unteren Säule. Tippe etwas früher, bevor du die Lücke erreichst.",cGround:"{n}% deiner Crashs enden am Boden. Halte einen ruhigen, gleichmäßigen Tipp-Rhythmus.",
 hour:"Du spielst am besten gegen {h}:00 Uhr, mit im Schnitt {a} Punkten pro Runde.",o10Low:"{n}% deiner Runden erreichen 10 Punkte oder mehr. Ziele auf die Mitte jeder Lücke: das gibt perfekte Durchflüge und Extra-Kristalle.",o10Good:"{n}% deiner Runden erreichen 10 Punkte oder mehr. Schön konstant.",
-sSel:"Gewählt",sPick:"Wählen",sBox:"Aus der Mysterybox",sLvl:"Level {n} · ✦ {c}",cFrom:"Ab Level {n}",
+bTitle:"{s} kaufen?",bAfter:"Danach hast du noch {n} ✦",bBuy:"Kaufen",bCancel:"Abbrechen",sSel:"Gewählt",sPick:"Wählen",sBox:"Aus der Mysterybox",sLvl:"Level {n} · ✦ {c}",cFrom:"Ab Level {n}",
 tCharLocked:"{c} wird auf Level {n} freigeschaltet",tBoxOnly:"Diesen Skin gibt es nur in einer Mysterybox",tSkinLvl:"Erreiche Level {n}, um {s} zu kaufen",tUnlocked:"{s} freigeschaltet",tNeed:"Dir fehlen {n} ✦ für {s}",
 tShareFail:"Teilen klappt hier nicht. Speichere die Karte oder kopiere den Text.",tCopied:"Text kopiert",tCopyFail:"Kopieren klappt hier nicht",
 gDay:"Tag {n}",gSub:"Tag {n} in Folge. Komm morgen für {g} ✦ wieder.",gWeek:"Eine ganze Woche! Morgen beginnt die Serie neu."
@@ -654,7 +663,7 @@ iStand:"Lo que destaca",iCrash:"Dónde chocas",iCrashes:"{n} choques",iTop:"Pila
 trUp:"Tus últimas 5 partidas puntúan de media un {n}% más que las 5 anteriores. Vas a mejor.",trDown:"Tus últimas 5 partidas puntúan un {n}% menos que las 5 anteriores. Una pausa corta suele ayudar a recuperar el ritmo.",trWait:"Tras 10 partidas verás aquí tu tendencia. Faltan {n}.",
 cTop:"El {n}% de tus choques es contra el pilar superior. Toca un poco más tarde y deja que tu personaje baje más.",cBottom:"El {n}% de tus choques es contra el pilar inferior. Toca un poco antes de llegar al hueco.",cGround:"El {n}% de tus choques acaba en el suelo. Mantén un ritmo de toques tranquilo y constante.",
 hour:"Juegas mejor hacia las {h}:00, con una media de {a} puntos por partida.",o10Low:"El {n}% de tus partidas llega a 10 puntos o más. Apunta al centro de cada hueco: eso da pasos perfectos y cristales extra.",o10Good:"El {n}% de tus partidas llega a 10 puntos o más. Muy constante.",
-sSel:"Elegida",sPick:"Elegir",sBox:"De la caja misteriosa",sLvl:"Nivel {n} · ✦ {c}",cFrom:"Desde el nivel {n}",
+bTitle:"¿Comprar {s}?",bAfter:"Te quedarán {n} ✦",bBuy:"Comprar",bCancel:"Cancelar",sSel:"Elegida",sPick:"Elegir",sBox:"De la caja misteriosa",sLvl:"Nivel {n} · ✦ {c}",cFrom:"Desde el nivel {n}",
 tCharLocked:"{c} se desbloquea en el nivel {n}",tBoxOnly:"Esta skin solo sale en una caja misteriosa",tSkinLvl:"Llega al nivel {n} para comprar {s}",tUnlocked:"{s} desbloqueada",tNeed:"Te faltan {n} ✦ para {s}",
 tShareFail:"Compartir no funciona aquí. Guarda la tarjeta o copia el texto.",tCopied:"Texto copiado",tCopyFail:"Copiar no funciona aquí",
 gDay:"Día {n}",gSub:"Día {n} seguido. Vuelve mañana por {g} ✦.",gWeek:"¡Una semana entera! Mañana la racha empieza de nuevo."
@@ -684,7 +693,7 @@ iStand:"O que chama atenção",iCrash:"Onde você bate",iCrashes:"{n} batidas",i
 trUp:"Suas últimas 5 partidas pontuam em média {n}% mais que as 5 anteriores. Você está melhorando.",trDown:"Suas últimas 5 partidas pontuam {n}% menos que as 5 anteriores. Uma pausa curta costuma ajudar a recuperar o ritmo.",trWait:"Depois de 10 partidas você verá sua tendência aqui. Faltam {n}.",
 cTop:"{n}% das suas batidas são no pilar de cima. Toque um pouco mais tarde e deixe seu personagem descer mais.",cBottom:"{n}% das suas batidas são no pilar de baixo. Toque um pouco antes de chegar à abertura.",cGround:"{n}% das suas batidas terminam no chão. Mantenha um ritmo de toques calmo e constante.",
 hour:"Você joga melhor por volta das {h}:00, com média de {a} pontos por partida.",o10Low:"{n}% das suas partidas chegam a 10 pontos ou mais. Mire no meio de cada abertura: isso dá passagens perfeitas e cristais extras.",o10Good:"{n}% das suas partidas chegam a 10 pontos ou mais. Bem consistente.",
-sSel:"Escolhida",sPick:"Escolher",sBox:"Da caixa misteriosa",sLvl:"Nível {n} · ✦ {c}",cFrom:"A partir do nível {n}",
+bTitle:"Comprar {s}?",bAfter:"Você ficará com {n} ✦",bBuy:"Comprar",bCancel:"Cancelar",sSel:"Escolhida",sPick:"Escolher",sBox:"Da caixa misteriosa",sLvl:"Nível {n} · ✦ {c}",cFrom:"A partir do nível {n}",
 tCharLocked:"{c} é desbloqueado no nível {n}",tBoxOnly:"Esta skin só vem em uma caixa misteriosa",tSkinLvl:"Chegue ao nível {n} para comprar {s}",tUnlocked:"{s} desbloqueada",tNeed:"Faltam {n} ✦ para {s}",
 tShareFail:"Compartilhar não funciona aqui. Salve o cartão ou copie o texto.",tCopied:"Texto copiado",tCopyFail:"Copiar não funciona aqui",
 gDay:"Dia {n}",gSub:"Dia {n} seguido. Volte amanhã para ganhar {g} ✦.",gWeek:"Uma semana inteira! Amanhã a sequência recomeça."
@@ -1375,7 +1384,7 @@ function show(id){screens.forEach(s=>{const el=$('#'+s);const on=s===id;el.hidde
 function toast(msg){const d=document.createElement('div');d.className='toast';d.textContent=msg;app.appendChild(d);setTimeout(()=>d.remove(),2700)}
 function updateHud(){
   $('#hudScore').textContent=run.score; $('#hudShards').textContent=run.shards;
-  const c=$('#hudCombo'); if(run.combo>=2){c.textContent=`PERFECT ×${run.combo}${run.combo>=3?' · ✦×2':''}`;c.classList.remove('off')}else c.classList.add('off');
+  $('#hudCombo').classList.add('off');
   const rh=$('#hudRec'); const left=run.record+1-run.score;
   rh.textContent=run.record>0&&left>0&&left<=5?tr('hudToRec',{n:left}):(run.record>0&&run.score>run.record?tr('hudNewRec'):'');
   rh.style.color=run.score>run.record&&run.record>0?'var(--gold)':'';
@@ -1541,7 +1550,7 @@ app.addEventListener('pointerdown',e=>{
   e.preventDefault(); tap();
 });
 window.addEventListener('keydown',e=>{
-  if(document.querySelector('.sheet:not([hidden])')){if(e.key==='Escape'&&$('#termsGate').hidden)closeSheets();return}
+  if(document.querySelector('.sheet:not([hidden])')){if(e.key==='Escape'&&!$('#buyGate').hidden){closeBuy();return}if(e.key==='Escape'&&$('#termsGate').hidden)closeSheets();return}
   if(e.code==='Space'||e.code==='ArrowUp'||e.code==='KeyW'||(e.code==='Enter'&&state!=='play'&&document.activeElement===document.body)){
     if(e.target.closest&&e.target.closest('button')&&e.code!=='Space'&&e.code!=='ArrowUp')return;
     e.preventDefault(); if(e.repeat)return; tap();
@@ -1605,10 +1614,18 @@ $('#skinGrid').addEventListener('click',e=>{
   else if(s.streak){b.classList.add('shake');setTimeout(()=>b.classList.remove('shake'),400);toast(tr('tStreakSkin',{n:s.streak}));return}
   else if(s.box){b.classList.add('shake');setTimeout(()=>b.classList.remove('shake'),400);toast(tr('tBoxOnly'));return}
   else if(s.lvl&&levelInfo(S.xp).l<s.lvl){b.classList.add('shake');setTimeout(()=>b.classList.remove('shake'),400);toast(tr('tSkinLvl',{n:s.lvl,s:s.name}));return}
-  else if(S.bank>=s.cost){S.bank-=s.cost;S.skins.push(s.id);S.skin=s.id;ensureAudio();SFX.rec();toast(tr('tUnlocked',{s:s.name}));toasts(checkAch(),2800)}
+  else if(S.bank>=s.cost){openBuy(s);return}
   else{b.classList.add('shake');setTimeout(()=>b.classList.remove('shake'),400);toast(tr('tNeed',{n:s.cost-S.bank,s:s.name}));return}
   save();renderSkins();
 });
+
+let buySkin=null;
+function openBuy(s){buySkin=s;$('#buyOrb').innerHTML=ghostSvg(s);$('#buyTitle').textContent=tr('bTitle',{s:s.name});$('#buyCost').textContent=s.cost;$('#buyAfter').textContent=tr('bAfter',{n:S.bank-s.cost});$('#buyGate').hidden=false;ensureAudio();SFX.shard()}
+function closeBuy(){buySkin=null;$('#buyGate').hidden=true}
+$('#buyNo').onclick=closeBuy;
+$('#buyGate').addEventListener('click',e=>{if(e.target.id==='buyGate')closeBuy()});
+$('#buyYes').onclick=()=>{const s=buySkin;closeBuy();if(!s||S.skins.includes(s.id)||S.bank<s.cost)return;
+  S.bank-=s.cost;S.skins.push(s.id);S.skin=s.id;ensureAudio();SFX.rec();toast(tr('tUnlocked',{s:s.name}));toasts(checkAch(),2800);save();renderSkins()};
 
 /* ---------- Loop ---------- */
 let last=performance.now();
@@ -1665,7 +1682,7 @@ Object.assign(I18N.pt,{installApp:'Instalar como app',installed:'Glowdrift está
     window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 })();
 
-window.GlowGame={onBack(){if(!$('#termsGate').hidden)return false;if([...document.querySelectorAll('.sheet')].some(s=>!s.hidden)){closeSheets();return true}if(state==='play'){pause();return true}if(state==='paused'){resume();return true}if(state==='offer'){$('#noContBtn').click();return true}if(state==='over'){$('#overMenu').click();return true}return false},onPause(){pause()},get state(){return state}};
+window.GlowGame={onBack(){if(!$('#termsGate').hidden)return false;if(!$('#buyGate').hidden){closeBuy();return true}if([...document.querySelectorAll('.sheet')].some(s=>!s.hidden)){closeSheets();return true}if(state==='play'){pause();return true}if(state==='paused'){resume();return true}if(state==='offer'){$('#noContBtn').click();return true}if(state==='over'){$('#overMenu').click();return true}return false},onPause(){pause()},get state(){return state}};
 })();
 </script>
 
