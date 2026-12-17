@@ -8,3 +8,5 @@ The playable, installable web version of Glowdrift by Atomorph Labs.
 These files are generated. Do not edit them here: change the game in the `glowdrift` repo and run `npm run build:web`, then copy `site/` here.
 
 Support: atomorphlabs@gmail.com
+
+`app-version.json` is NOT generated: it controls update prompts in the Android/iOS app (`minimum` = forced update, `latest` = optional update). Keep it when copying a new `site/` build here, and only raise the numbers once that version is live in the store.
