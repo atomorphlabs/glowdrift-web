@@ -929,7 +929,7 @@ const stars=Array.from({length:110},()=>({x:Math.random(),y:Math.random()*0.72,s
 let menuY=H*.45;
 function placeMenuBird(){const cs=document.getElementById('charSpace');if(!cs)return;const a=app.getBoundingClientRect(),r=cs.getBoundingClientRect();if(!r.height)return;menuY=(r.top+r.height/2-a.top)/a.height*H}
 function resize(){
-  const r=app.getBoundingClientRect(), dpr=Math.min(window.devicePixelRatio||1,2);
+  const r=app.getBoundingClientRect(), dpr=Math.min(window.devicePixelRatio||1,LITE?1.5:2);
   cvs.width=Math.max(1,Math.round(r.width*dpr)); cvs.height=Math.max(1,Math.round(r.height*dpr));
   scale=cvs.height/H; W=cvs.width/scale; bird.x=Math.min(W*0.3,150);
 }
@@ -948,6 +948,8 @@ const CRS={
 const crsP=()=>CRS[run&&run.mode]||CRS.free;
 function startRun(mode){
   ensureAudio(); ensureDaily(); mode=mode||'free'; lastMode=mode;
+  if(resPend){resPend=0;resize()}
+  warmTheme(theme(),true); fxN=fxAcc=fxJank=fxSlow=0;
   state='play'; gates=[]; picks=[]; texts=[]; trail=[]; parts=[]; power=null; nearSlow=0;
   bird.x=Math.min(W*.3,150); bird.y=H*.42; bird.vy=0; bird.rot=0; bird.shield=false; bird.inv=0;
   let rand=Math.random;
@@ -1146,6 +1148,7 @@ function render(){
   ctx.save();
   if(shake>0)ctx.translate((Math.random()*2-1)*shake,(Math.random()*2-1)*shake);
   const th=theme(), zn=run&&state!=='menu'?zoneOf(run.score):null;
+  if(state==='menu')warmTheme(th);
   drawBg(th,zn);
   if(run&&state!=='menu'){let k=0;for(const g of gates){if(g.passed){g.rec=false;continue}k++;g.rec=run.record>0&&run.score+k===run.record+1}}
   // gates
@@ -1265,13 +1268,13 @@ const sun=(cx,cy,r,stops)=>{const sg=ctx.createLinearGradient(0,cy-r,0,cy+r);sto
 /* Psychedelia mandala: re-rotated 4 times a second into its own layer instead of every frame */
 const PSY={cv:null,key:''};
 function psyLayer(){
-  const sc=Math.min(1.5,Math.abs(ctx.getTransform().d)||1),step=Math.floor(t*4),key=`${Math.round(W)}|${Math.round(sc*10)}|${step}`;
+  const sc=Math.min(LITE?.35:.5,Math.abs(ctx.getTransform().d)||1),step=Math.floor(t*3),key=`${Math.round(W)}|${Math.round(sc*10)}|${step}`;
   if(PSY.key===key&&PSY.cv)return PSY.cv;
   const cv=PSY.cv||(PSY.cv=document.createElement('canvas')),w=Math.ceil((W+60)*sc),h=Math.ceil((H+60)*sc);
   if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
-  const g=cv.getContext('2d'),h0=(step/4*6)%360,sk=g.createLinearGradient(0,0,0,h);[[`hsl(${h0},60%,6%)`,0],[`hsl(${h0+60},65%,14%)`,.5],[`hsl(${h0+140},65%,24%)`,1]].forEach(([c,o])=>sk.addColorStop(o,c));g.setTransform(1,0,0,1,0,0);g.globalAlpha=1;g.globalCompositeOperation='source-over';g.fillStyle=sk;g.fillRect(0,0,w,h);
+  const g=cv.getContext('2d'),h0=(step/3*6)%360,sk=g.createLinearGradient(0,0,0,h);[[`hsl(${h0},60%,6%)`,0],[`hsl(${h0+60},65%,14%)`,.5],[`hsl(${h0+140},65%,24%)`,1]].forEach(([c,o])=>sk.addColorStop(o,c));g.setTransform(1,0,0,1,0,0);g.globalAlpha=1;g.globalCompositeOperation='source-over';g.fillStyle=sk;g.fillRect(0,0,w,h);
   const m=sprite('mandala',760,760,()=>{ctx.translate(380,380);ctx.lineWidth=3;for(let ring=0;ring<6;ring++){const R=60+ring*55,n=8+ring*4;for(let i=0;i<n;i++){ctx.save();ctx.rotate(i/n*6.283);ctx.strokeStyle=`hsl(${ring*60+i*3},100%,70%)`;ctx.beginPath();ctx.ellipse(0,-R,12+ring*3,28+ring*4,0,0,6.283);ctx.stroke();ctx.restore()}ctx.strokeStyle=`hsl(${ring*60+30},100%,65%)`;ctx.beginPath();ctx.arc(0,0,R+30,0,6.283);ctx.stroke()}});
-  g.setTransform(sc,0,0,sc,(W/2+30)*sc,(H*.44+30)*sc);g.rotate(step/4*.035);g.globalAlpha=.1;g.globalCompositeOperation='lighter';g.drawImage(m,-380,-380,760,760);g.setTransform(sc,0,0,sc,30*sc,30*sc);g.globalAlpha=1;{const pc=ctx,tt=t;ctx=g;t=step/4;try{for(let i=0;i<4;i++){const hh=(h0+i*90)%360,rgb=hslHex(hh,100,60).slice(1).match(/../g).map(x=>parseInt(x,16)).join(',');glowBlob(wrapX(R01(i,60)*W*1.4+Math.sin(t*.15+i)*80-t*8,W*1.4),180+R01(i,61)*380+Math.cos(t*.2+i*2)*40,150,rgb,.08)}}finally{ctx=pc;t=tt}}g.globalCompositeOperation='source-over';
+  g.setTransform(sc,0,0,sc,(W/2+30)*sc,(H*.44+30)*sc);g.rotate(step/3*.035);g.globalAlpha=.1;g.globalCompositeOperation='lighter';g.drawImage(m,-380,-380,760,760);g.setTransform(sc,0,0,sc,30*sc,30*sc);g.globalAlpha=1;{const pc=ctx,tt=t;ctx=g;t=step/3;try{for(let i=0;i<4;i++){const hh=(h0+i*90)%360,rgb=hslHex(hh,100,60).slice(1).match(/../g).map(x=>parseInt(x,16)).join(',');glowBlob(wrapX(R01(i,60)*W*1.4+Math.sin(t*.15+i)*80-t*8,W*1.4),180+R01(i,61)*380+Math.cos(t*.2+i*2)*40,150,rgb,.08)}}finally{ctx=pc;t=tt}}g.globalCompositeOperation='source-over';
   PSY.key=key;return cv;
 }
 /* static scenery: painted once per theme and screen size */
@@ -1330,7 +1333,7 @@ const BG={
   neon(){
     bgStars('255,220,255',.9,.45);
     [[.12,64,'#1c0a40',120,170,'255,210,150'],[.32,54,'#0c0424',60,130,'110,240,255']].forEach(([par,slot,col,hMin,hVar,win],L)=>{
-      slots(par,slot,(x,k)=>{const h=hMin+R01(k,20+L)*hVar|0,w=slot-6-R01(k,30+L)*12|0,top=H-GROUND-h,v=((k%11)+11)%11;
+      slots(par,slot,(x,k)=>{const v=((k%11)+11)%11,h=hMin+R01(v,20+L)*hVar|0,w=slot-6-R01(v,30+L)*12|0,top=H-GROUND-h;
         const c=sprite(`bld|${L}|${v}|${h}|${w}`,w,h+2,()=>{ctx.fillStyle=col;ctx.fillRect(0,0,w,h+2);
           for(let wy=10;wy<h-10;wy+=14)for(let wx=6;wx<w-8;wx+=11){const q=R01(v*131+wx*7+wy,50+L);if(q>.72){ctx.fillStyle=`rgba(${win},${q>.93?.75:.5})`;ctx.fillRect(wx,wy,5,6)}}
           ctx.fillStyle=`rgba(${win},.45)`;ctx.fillRect(0,0,w,1.5)});
@@ -1458,9 +1461,9 @@ const EPX={
   retro:{cols:['#2fd3ff','#ff4fd8','#fff15a'],trail:.6,sq:true},
 };
 const epx=()=>EPX[theme().id];
-function epicTrail(){const e=epx();if(!e||LITE&&Math.random()<.6||Math.random()>e.trail)return;
+function epicTrail(){const e=epx();if(!e||LITE||parts.length>70||Math.random()>e.trail*.5)return;
   parts.push({x:bird.x-12,y:bird.y+(Math.random()*14-7),vx:-70-Math.random()*70,vy:(Math.random()-.5)*50,life:0,max:.55+Math.random()*.35,size:1.6+Math.random()*1.6,col:e.cols[Math.floor(Math.random()*e.cols.length)],star:e.star&&Math.random()<.3,fast:1,sq:e.sq})}
-function epicPass(g){const e=epx();if(!e)return;const n=LITE?6:14,cx=g.x+g.w/2;
+function epicPass(g){const e=epx();if(!e||parts.length>120)return;const n=LITE?3:8,cx=g.x+g.w/2;
   for(const y of [g.y-g.gap/2,g.y+g.gap/2])for(let i=0;i<n;i++){const a=(y<g.y?-1:1)*(Math.random()*Math.PI),v=90+Math.random()*200;parts.push({x:cx+(Math.random()-.5)*g.w,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v*.8,life:0,max:.5+Math.random()*.5,size:1.8+Math.random()*2,col:e.cols[i%e.cols.length],star:e.star&&i%3===0,fast:1,sq:e.sq})}}
 /* live gate effects, drawn on top of the cached obstacle sprite */
 function gateFx(g,th,topH,botY){
@@ -1614,8 +1617,18 @@ let thPeek=null;
 const thOwned=id=>(S.themes||[]).includes(id);
 const theme=()=>TH.find(x=>x.id===thPeek)||TH.find(x=>x.id===S.theme&&(thOwned(x.id)||!x.cost&&!x.box))||TH[0];
 TH.forEach(o=>Object.defineProperty(o,'name',{get:()=>tr('th_'+o.id)}));
+const bgSprite=th=>sprite(`bg|${th.id}|${Math.round(W)}`,W+60,H+60,()=>{ctx.translate(30,30);if(th.sky)skyFill(th.sky);if(BGS[th.id])BGS[th.id]()});
+/* Warm-up: build every cached picture a theme needs (sky, obstacles, scenery props) before play,
+   so nothing is painted for the first time in the middle of a run (that caused small hitches). */
+let warmKey='';
+function warmTheme(th,force){
+  const key=th.id+'|'+Math.round(W)+'|'+scale.toFixed(3);if(!force&&warmKey===key)return;warmKey=key;
+  const pc=ctx,wx=worldX,d=document.createElement('canvas');d.width=d.height=2;const g=d.getContext('2d');g.setTransform(scale,0,0,scale,0,0);
+  ctx=g;try{if(th.sky||BGS[th.id])bgSprite(th);if(th.obst)for(let v=0;v<(th.nv||1);v++){gateSprite(th,v,true);gateSprite(th,v,false)}
+    for(let i=0;i<24;i++){worldX=wx+i*977;BG[th.id]()}if(th.box&&!LITE){const t0=t;try{for(let i=0;i<30;i++){t=i*.5;epicMoment(th.id)}}finally{t=t0}}}catch(e){}finally{ctx=pc;worldX=wx;ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1}
+}
 function drawBg(th,zn){
-  if(th.sky||BGS[th.id]){const c=sprite(`bg|${th.id}|${Math.round(W)}`,W+60,H+60,()=>{ctx.translate(30,30);if(th.sky)skyFill(th.sky);if(BGS[th.id])BGS[th.id]()});ctx.drawImage(c,-30,-30,W+60,H+60)}
+  if(th.sky||BGS[th.id]){const c=bgSprite(th);ctx.drawImage(c,-30,-30,W+60,H+60)}
   if(zn&&zn.tint){const zg=ctx.createLinearGradient(0,0,0,H);zg.addColorStop(0,`rgba(${zn.tint},0)`);zg.addColorStop(1,`rgba(${zn.tint},.24)`);ctx.fillStyle=zg;ctx.fillRect(-30,-30,W+60,H+60)}
   BG[th.id]();
   ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;
@@ -2245,15 +2258,18 @@ function animThemes(force){
 }
 
 /* ---------- Effects: auto / full / light ---------- */
-function applyFx(){LITE=S.fx==='lite'||(S.fx!=='full'&&autoLite)}
+function applyFx(){const was=LITE;LITE=S.fx==='lite'||(S.fx!=='full'&&autoLite);if(was!==LITE&&typeof cvs!=='undefined'){warmKey='';if(state==='play'||state==='paused')resPend=1;else resize()}}
+let resPend=0; // a resolution change waits for the next run, so a run never stalls halfway
 function renderFx(){const m=S.fx||'auto';$('#fxLbl').textContent=tr('fx')+': '+(m==='auto'?tr('fxAuto')+(autoLite?' ('+tr('fxLite')+')':''):tr(m==='full'?'fxFull':'fxLite'))}
 $('#fxBtn').onclick=()=>{const m=S.fx||'auto';S.fx=m==='auto'?'full':m==='full'?'lite':'auto';if(S.fx==='auto'){autoLite=false;S.fxAuto=0}applyFx();save();renderFx();ensureAudio();SFX.shard()};
 autoLite=!!S.fxAuto;applyFx();
-let fxAcc=0,fxN=0,fxSlow=0;
+let fxAcc=0,fxN=0,fxSlow=0,fxJank=0;
+/* auto mode: every 2 s of play, check the frames. Light mode switches on when the average drops under ~45 fps
+   or more than 1 in 8 frames is a hitch (>28 ms), twice in a row. It stays on (saved) for this device. */
 function fxWatch(dt){
-  if(state!=='play'||S.fx==='full'||S.fx==='lite'||autoLite||dt>.25)return;
-  fxAcc+=dt;fxN++;if(fxAcc<3)return;
-  const avg=fxAcc/fxN;fxAcc=0;fxN=0;fxSlow=avg>1/34?fxSlow+1:0;
+  if(state!=='play'||S.fx==='full'||S.fx==='lite'||autoLite||dt>.4)return;
+  fxAcc+=dt;fxN++;if(dt>.028)fxJank++;if(fxAcc<2)return;
+  const bad=fxAcc/fxN>1/45||fxJank/fxN>.125;fxAcc=0;fxN=0;fxJank=0;fxSlow=bad?fxSlow+1:0;
   if(fxSlow>=2){autoLite=true;S.fxAuto=1;applyFx();save()}
 }
 
