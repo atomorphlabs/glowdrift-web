@@ -2271,23 +2271,36 @@ $('#thGateNo').onclick=closeThemeGate;
 $('#themeGate').addEventListener('click',e=>{if(e.target.id==='themeGate')closeThemeGate()});
 $('#thGateYes').onclick=()=>{const th=thGateFor;closeThemeGate();if(!th||!th.cost||thOwned(th.id)||S.bank<th.cost)return;
   S.bank-=th.cost;S.themes.push(th.id);S.theme=th.id;ensureAudio();SFX.rec();buzz([20,40,20]);toast(tr('tUnlocked',{s:th.name}));save();renderThemes()};
-/* theme previews are still pictures: each card is drawn once, when it first comes on screen (at most one per frame),
-   and never animated, so scrolling the theme list stays smooth */
-const TH_STILL={t:1.6,x:420};
-function drawLive(cv,dpr){
-  const w=Math.round(cv.clientWidth*dpr),h=Math.round(cv.clientHeight*dpr);if(!w||!h)return;
+/* theme previews are still pictures. Each theme's picture is painted once into a small cached canvas, ahead of time
+   while the menu is idle (one theme at a time), so opening and scrolling the theme list only copies finished pictures.
+   Nothing is animated in the list. */
+const TH_STILL={t:1.6,x:420}, THP=new Map(), THP_W=270, THP_H=360;
+function thPic(th){let c=THP.get(th.id);if(c)return c;
+  c=document.createElement('canvas');c.width=THP_W;c.height=THP_H;drawThemeTo(c,th,TH_STILL);THP.set(th.id,c);return c}
+function drawLive(cv){
   const th=TH.find(x=>x.id===cv.dataset.th)||(cv.id==='thGateCv'&&thGateFor);if(!th)return;
-  const key=th.id+'|'+w+'x'+h;if(cv._drawn===key)return;
-  if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
-  drawThemeTo(cv,th,TH_STILL);cv._drawn=key;
-  if(cv.closest('.locked')){const g=cv.getContext('2d');g.setTransform(1,0,0,1,0,0);g.fillStyle='rgba(7,8,26,.45)';g.fillRect(0,0,w,h)} // dimmed here instead of a CSS filter
+  const lock=!!cv.closest('.locked'),key=th.id+(lock?'|l':'');if(cv._drawn===key)return;
+  if(cv.width!==THP_W||cv.height!==THP_H){cv.width=THP_W;cv.height=THP_H}
+  const g=cv.getContext('2d');g.setTransform(1,0,0,1,0,0);g.drawImage(thPic(th),0,0);
+  if(lock){g.fillStyle='rgba(7,8,26,.45)';g.fillRect(0,0,THP_W,THP_H)} // dimmed here instead of a CSS filter
+  cv._drawn=key;
 }
 function animThemes(force){
   const list=document.querySelectorAll('canvas.th-live');if(!list.length)return;
-  const dpr=Math.min(window.devicePixelRatio||1,LITE?1:1.25),vh=innerHeight;
-  for(const cv of list){if(!cv.offsetParent)continue;const r=cv.getBoundingClientRect();if(!r.width||r.bottom<=0||r.top>=vh)continue;
-    const was=cv._drawn;drawLive(cv,dpr);if(!force&&cv._drawn!==was)return}
+  if(force){list.forEach(cv=>{if(cv.offsetParent&&(THP.has(cv.dataset.th)||inView(cv)))drawLive(cv)})}
+  // a picture that was not ready yet: paint one per frame, cards on screen first
+  let next=null;for(const cv of list){if(!cv.offsetParent||cv._drawn)continue;if(THP.has(cv.dataset.th)||cv.id==='thGateCv'){drawLive(cv);continue}if(!next||inView(cv)&&!inView(next))next=cv}
+  if(next)drawLive(next);
 }
+const inView=cv=>{const r=cv.getBoundingClientRect();return r.width&&r.bottom>0&&r.top<innerHeight};
+// paint the previews in the background while the player is in the menu
+let thWarmI=0;
+function thWarmStep(){
+  if(thWarmI>=TH.length)return;
+  if(state==='menu'){const th=TH[thWarmI++];if(!THP.has(th.id))thPic(th)}
+  (window.requestIdleCallback||((f)=>setTimeout(f,120)))(thWarmStep,{timeout:600});
+}
+setTimeout(thWarmStep,1500);
 
 /* ---------- Effects: auto / full / light ---------- */
 function applyFx(){const was=LITE;LITE=S.fx==='lite'||(S.fx!=='full'&&autoLite);if(was!==LITE&&typeof cvs!=='undefined'){warmKey='';if(state==='play'||state==='paused')resPend=1;else resize()}}
