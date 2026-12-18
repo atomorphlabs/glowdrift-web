@@ -1,0 +1,12 @@
+{
+  "android": {
+    "minimum": "1.1.0",
+    "latest": "1.1.0",
+    "store": "https://play.google.com/store/apps/details?id=glowdrift.launch"
+  },
+  "ios": {
+    "minimum": "1.1.0",
+    "latest": "1.1.0",
+    "store": ""
+  }
+}
