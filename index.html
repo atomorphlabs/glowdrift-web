@@ -225,7 +225,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
   padding:calc(16px + env(safe-area-inset-top,0px)) 16px calc(16px + env(safe-area-inset-bottom,0px));
   cursor:default;animation:fadeIn .3s ease both;
 }
-#themeSheet{background:rgba(7,8,26,.95);backdrop-filter:none;-webkit-backdrop-filter:none}
+#themeSheet{background:#07081a;backdrop-filter:none;-webkit-backdrop-filter:none}
 .sheet-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
 .sheet-head h2{margin:0;font-family:var(--f-display);font-size:22px;letter-spacing:.02em}
 .sheet-body{overflow-y:auto;display:flex;flex-direction:column;gap:12px;padding-bottom:12px;min-height:0}
@@ -277,12 +277,10 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .th-card small{color:var(--muted);font-weight:700;font-size:12px}
 .th-card.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent),0 0 30px rgba(108,242,255,.25)}
 .th-card.sel small{color:var(--accent)}
-.th-card.locked canvas{filter:saturate(.55) brightness(.62)}
 .th-card .th-lock{position:absolute;top:10px;right:10px;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:rgba(7,8,26,.6);border:1px solid var(--line);font-size:13px}
 .th-card.cost small{color:var(--accent)}
 .th-card.epic{border-color:rgba(192,140,255,.7);box-shadow:0 0 22px rgba(192,140,255,.28)}
 .th-card.epic small{color:#d6b4ff}
-.th-card.epic:before{content:'';position:absolute;inset:-40%;background:conic-gradient(from 0deg,transparent 0 72%,rgba(214,180,255,.55) 82%,transparent 92%);animation:legspin 3.6s linear infinite;pointer-events:none;z-index:1;mix-blend-mode:screen}
 .th-card.epic .th-info,.th-card .th-lock{z-index:2}
 .th-card.shake{animation:shake .35s}
 .th-big{position:relative;inset:auto;height:auto;flex:none;width:min(62vw,210px);aspect-ratio:3/4;border-radius:18px;border:1px solid var(--line);align-self:center;box-shadow:0 14px 50px rgba(0,0,0,.45)}
@@ -2273,27 +2271,22 @@ $('#thGateNo').onclick=closeThemeGate;
 $('#themeGate').addEventListener('click',e=>{if(e.target.id==='themeGate')closeThemeGate()});
 $('#thGateYes').onclick=()=>{const th=thGateFor;closeThemeGate();if(!th||!th.cost||thOwned(th.id)||S.bank<th.cost)return;
   S.bank-=th.cost;S.themes.push(th.id);S.theme=th.id;ensureAudio();SFX.rec();buzz([20,40,20]);toast(tr('tUnlocked',{s:th.name}));save();renderThemes()};
-/* live previews. Scrolling the theme list must stay smooth, so:
-   - only cards that are on screen are drawn (one card that just scrolled in per frame),
-   - nothing is animated while the list is being scrolled,
-   - otherwise at most 2 cards are redrawn every other frame (round robin), at a lower resolution. */
-let thTick=0,thRR=0,thScrollAt=0;
-document.addEventListener('scroll',()=>{thScrollAt=performance.now()},{capture:true,passive:true});
-document.addEventListener('touchmove',()=>{thScrollAt=performance.now()},{capture:true,passive:true});
+/* theme previews are still pictures: each card is drawn once, when it first comes on screen (at most one per frame),
+   and never animated, so scrolling the theme list stays smooth */
+const TH_STILL={t:1.6,x:420};
 function drawLive(cv,dpr){
   const w=Math.round(cv.clientWidth*dpr),h=Math.round(cv.clientHeight*dpr);if(!w||!h)return;
+  const th=TH.find(x=>x.id===cv.dataset.th)||(cv.id==='thGateCv'&&thGateFor);if(!th)return;
+  const key=th.id+'|'+w+'x'+h;if(cv._drawn===key)return;
   if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
-  const th=TH.find(x=>x.id===cv.dataset.th)||(cv.id==='thGateCv'&&thGateFor);if(th){drawThemeTo(cv,th);cv._drawn=1}
+  drawThemeTo(cv,th,TH_STILL);cv._drawn=key;
+  if(cv.closest('.locked')){const g=cv.getContext('2d');g.setTransform(1,0,0,1,0,0);g.fillStyle='rgba(7,8,26,.45)';g.fillRect(0,0,w,h)} // dimmed here instead of a CSS filter
 }
 function animThemes(force){
   const list=document.querySelectorAll('canvas.th-live');if(!list.length)return;
-  const dpr=Math.min(window.devicePixelRatio||1,LITE?1:1.25),vh=innerHeight,vis=[];
-  list.forEach(cv=>{if(!cv.offsetParent)return;const r=cv.getBoundingClientRect();if(r.width&&r.bottom>0&&r.top<vh)vis.push(cv)});
-  if(!vis.length)return;
-  if(force){vis.forEach(cv=>drawLive(cv,dpr));return}
-  const fresh=vis.find(cv=>!cv._drawn);if(fresh){drawLive(fresh,dpr);return}
-  if(performance.now()-thScrollAt<250||(++thTick%(LITE?4:2)))return;
-  for(let i=0,n=Math.min(vis.length===1?1:2,vis.length);i<n;i++)drawLive(vis[(thRR++)%vis.length],dpr);
+  const dpr=Math.min(window.devicePixelRatio||1,LITE?1:1.25),vh=innerHeight;
+  for(const cv of list){if(!cv.offsetParent)continue;const r=cv.getBoundingClientRect();if(!r.width||r.bottom<=0||r.top>=vh)continue;
+    const was=cv._drawn;drawLive(cv,dpr);if(!force&&cv._drawn!==was)return}
 }
 
 /* ---------- Effects: auto / full / light ---------- */
