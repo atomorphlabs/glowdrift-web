@@ -225,6 +225,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
   padding:calc(16px + env(safe-area-inset-top,0px)) 16px calc(16px + env(safe-area-inset-bottom,0px));
   cursor:default;animation:fadeIn .3s ease both;
 }
+#themeSheet{background:rgba(7,8,26,.95);backdrop-filter:none;-webkit-backdrop-filter:none}
 .sheet-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
 .sheet-head h2{margin:0;font-family:var(--f-display);font-size:22px;letter-spacing:.02em}
 .sheet-body{overflow-y:auto;display:flex;flex-direction:column;gap:12px;padding-bottom:12px;min-height:0}
@@ -955,7 +956,7 @@ function placeMenuBird(){const cs=document.getElementById('charSpace');if(!cs)re
 function resize(){
   const r=app.getBoundingClientRect(), dpr=Math.min(window.devicePixelRatio||1,LITE?1.5:2);
   cvs.width=Math.max(1,Math.round(r.width*dpr)); cvs.height=Math.max(1,Math.round(r.height*dpr));
-  scale=cvs.height/H; W=cvs.width/scale; if(state!=='menu')bird.x=birdX();
+  scale=cvs.height/H; W=cvs.width/scale; if(state!=='menu')bird.x=birdX(); menuDrawn=0;
 }
 window.addEventListener('resize',resize);
 // Wide screens (tablet landscape, desktop): bird sits a bit further in, so there is room behind it and not too much look-ahead
@@ -2272,15 +2273,27 @@ $('#thGateNo').onclick=closeThemeGate;
 $('#themeGate').addEventListener('click',e=>{if(e.target.id==='themeGate')closeThemeGate()});
 $('#thGateYes').onclick=()=>{const th=thGateFor;closeThemeGate();if(!th||!th.cost||thOwned(th.id)||S.bank<th.cost)return;
   S.bank-=th.cost;S.themes.push(th.id);S.theme=th.id;ensureAudio();SFX.rec();buzz([20,40,20]);toast(tr('tUnlocked',{s:th.name}));save();renderThemes()};
-/* live previews: visible canvas.th-live elements are redrawn ~30 times a second (15 in light mode) */
-let thTick=0;
+/* live previews. Scrolling the theme list must stay smooth, so:
+   - only cards that are on screen are drawn (one card that just scrolled in per frame),
+   - nothing is animated while the list is being scrolled,
+   - otherwise at most 2 cards are redrawn every other frame (round robin), at a lower resolution. */
+let thTick=0,thRR=0,thScrollAt=0;
+document.addEventListener('scroll',()=>{thScrollAt=performance.now()},{capture:true,passive:true});
+document.addEventListener('touchmove',()=>{thScrollAt=performance.now()},{capture:true,passive:true});
+function drawLive(cv,dpr){
+  const w=Math.round(cv.clientWidth*dpr),h=Math.round(cv.clientHeight*dpr);if(!w||!h)return;
+  if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
+  const th=TH.find(x=>x.id===cv.dataset.th)||(cv.id==='thGateCv'&&thGateFor);if(th){drawThemeTo(cv,th);cv._drawn=1}
+}
 function animThemes(force){
-  if(!force&&(++thTick%(LITE?4:2)))return;
   const list=document.querySelectorAll('canvas.th-live');if(!list.length)return;
-  const dpr=Math.min(window.devicePixelRatio||1,1.5);
-  list.forEach(cv=>{if(!cv.offsetParent)return;const w=Math.round(cv.clientWidth*dpr),h=Math.round(cv.clientHeight*dpr);if(!w||!h)return;
-    if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
-    const th=TH.find(x=>x.id===cv.dataset.th)||(cv.id==='thGateCv'&&thGateFor);if(th)drawThemeTo(cv,th)});
+  const dpr=Math.min(window.devicePixelRatio||1,LITE?1:1.25),vh=innerHeight,vis=[];
+  list.forEach(cv=>{if(!cv.offsetParent)return;const r=cv.getBoundingClientRect();if(r.width&&r.bottom>0&&r.top<vh)vis.push(cv)});
+  if(!vis.length)return;
+  if(force){vis.forEach(cv=>drawLive(cv,dpr));return}
+  const fresh=vis.find(cv=>!cv._drawn);if(fresh){drawLive(fresh,dpr);return}
+  if(performance.now()-thScrollAt<250||(++thTick%(LITE?4:2)))return;
+  for(let i=0,n=Math.min(vis.length===1?1:2,vis.length);i<n;i++)drawLive(vis[(thRR++)%vis.length],dpr);
 }
 
 /* ---------- Effects: auto / full / light ---------- */
@@ -2300,12 +2313,14 @@ function fxWatch(dt){
 }
 
 /* ---------- Loop ---------- */
-let last=performance.now();
+let last=performance.now(); var menuDrawn=0; // var: resize() may run before this line
 function loop(now){
   const rawDt=(now-last)/1000; fxWatch(rawDt);
   let dt=Math.min(rawDt,1/30); last=now;
   if(state!=='paused'){const steps=Math.ceil(dt/(1/120));for(let i=0;i<steps;i++)update(dt/steps)}
-  render(); animThemes(); requestAnimationFrame(loop);
+  // while a full-screen sheet covers the menu, the game picture behind it stays still (saves the blur behind the sheet from being redone every frame)
+  if(state!=='menu'||!menuDrawn||!document.querySelector('.sheet:not([hidden])')){render();menuDrawn=1}
+  animThemes(); requestAnimationFrame(loop);
 }
 SKINS.forEach(o=>Object.defineProperty(o,'name',{get:()=>tr('skin_'+o.id)}));
 {const NN={en:['Puff','Glow Fox'],nl:['Wolkje','Gloedvos'],fr:['Nuageon','Renard lueur'],de:['Wölkchen','Glühfuchs'],es:['Nubecita','Zorro brillo'],pt:['Nuvenzinha','Raposa brilho']};for(const l in NN)if(I18N[l]){I18N[l].char_wolk=NN[l][0];I18N[l].char_vos=NN[l][1]}}
