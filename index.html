@@ -108,7 +108,7 @@ body{
   color:var(--text);font-family:var(--f-body);font-size:15px;
 }
 .app{
-  position:relative;height:100%;width:min(100%,560px);margin:0 auto;overflow:hidden;
+  position:relative;height:100%;width:min(100%,max(560px,178vh));width:min(100%,max(560px,178dvh));margin:0 auto;overflow:hidden;
   touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;
   box-shadow:0 0 0 1px var(--line),0 30px 120px rgba(0,0,0,.6);
   cursor:pointer;
@@ -403,6 +403,30 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .dev-line{margin:6px 0 0;text-align:center;font-size:12px;color:var(--muted)}.dev-line a,.terms-body a{color:var(--accent)}
 .link-btn{align-self:flex-start;background:none;border:0;padding:0;color:var(--accent);font-weight:700;font-size:14px;text-decoration:underline;cursor:pointer}
 .set-row{width:100%;justify-content:flex-start;padding:16px 18px;border-radius:18px;font-size:15px}
+/* Tablets & large screens: full-width playfield, roomier UI, content columns centred */
+.sheet:not(.gate)>*{width:100%;max-width:760px;margin-left:auto;margin-right:auto;box-sizing:border-box}
+@media (min-width:700px) and (min-height:600px){
+  body{font-size:16px}
+  .screen{padding-left:32px;padding-right:32px}
+  .stats-row,.lvl,.missions,.over-card{width:min(100%,460px)}
+  .icon-btn{width:48px;height:48px;border-radius:16px}.icon-btn svg{width:21px;height:21px}
+  .chip{font-size:16px;padding:9px 15px}
+  .score{font-size:92px}
+  .logo{font-size:clamp(80px,11vw,108px)}
+  .best-line{font-size:15px}.best-line b{font-size:19px}
+  .cta{font-size:17px;padding:18px 32px}
+  .play-area .cta{font-size:20px;padding:24px 56px}
+  .hint{font-size:14px}
+  .dock{width:min(100%,580px);padding:10px;border-radius:28px}
+  .dock-btn{font-size:13px;padding:10px 6px;gap:6px}.dock-btn svg{width:27px;height:27px}
+  .ghost{font-size:16px;padding:13px 20px}
+  .sheet{padding-left:28px;padding-right:28px}
+  .sheet-head h2{font-size:27px}
+  .skins{grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px}
+  .tile b{font-size:28px}.insight{font-size:15px}
+  .gate-card{width:min(100%,460px)}
+  .themes{grid-template-columns:repeat(3,1fr);gap:14px}.th-card b{font-size:16px}.th-card small{font-size:13px}
+}
 @media (prefers-reduced-motion:reduce){.pulse,.new-rec{animation:none}.screen.fade-in,.sheet{animation:none}}
 </style>
 
@@ -931,9 +955,11 @@ function placeMenuBird(){const cs=document.getElementById('charSpace');if(!cs)re
 function resize(){
   const r=app.getBoundingClientRect(), dpr=Math.min(window.devicePixelRatio||1,LITE?1.5:2);
   cvs.width=Math.max(1,Math.round(r.width*dpr)); cvs.height=Math.max(1,Math.round(r.height*dpr));
-  scale=cvs.height/H; W=cvs.width/scale; bird.x=Math.min(W*0.3,150);
+  scale=cvs.height/H; W=cvs.width/scale; if(state!=='menu')bird.x=birdX();
 }
 window.addEventListener('resize',resize);
+// Wide screens (tablet landscape, desktop): bird sits a bit further in, so there is room behind it and not too much look-ahead
+function birdX(){return Math.min(W*.3,Math.max(150,W*.2))}
 
 function hexA(hex,a){const n=parseInt(hex.slice(1),16);return`rgba(${n>>16},${n>>8&255},${n&255},${a})`}
 function circRect(cx,cy,r,x,y,w,h){const nx=clamp(cx,x,x+w),ny=clamp(cy,y,y+h);return (cx-nx)**2+(cy-ny)**2<r*r}
@@ -951,13 +977,13 @@ function startRun(mode){
   if(resPend){resPend=0;resize()}
   warmTheme(theme(),true); fxN=fxAcc=fxJank=fxSlow=0;
   state='play'; gates=[]; picks=[]; texts=[]; trail=[]; parts=[]; power=null; nearSlow=0;
-  bird.x=Math.min(W*.3,150); bird.y=H*.42; bird.vy=0; bird.rot=0; bird.shield=false; bird.inv=0;
+  bird.x=birdX(); bird.y=H*.42; bird.vy=0; bird.rot=0; bird.shield=false; bird.inv=0;
   let rand=Math.random;
   if(mode==='daily'){const d=today();rand=rng([...('luma-'+d)].reduce((a,c)=>a*31+c.charCodeAt(0)|0,11));if(!S.chal||S.chal.date!==d)S.chal={date:d,best:0,tries:0};S.chal.tries++;save()}
   run={mode,rand,rt:0,score:0,shards:0,perfect:0,combo:0,maxCombo:0,near:0,start:performance.now(),gateN:0,cause:'ground',record:mode==='daily'?S.chal.best:S.best,continued:false,recHit:false};
   run.sp=crsP().sp;
   speed=195; slow=1; worldX=0;
-  spawnGate(W+80);
+  spawnGate(Math.min(W+80,bird.x+560));
   document.querySelectorAll('.sheet').forEach(x=>x.hidden=true);
   show(null); $('#hud').hidden=false; $('#hudMode').hidden=mode!=='daily'; hudPower.hidden=true; updateHud(); flap();
   const tip=$('#hudTip'); if(S.total<2){tip.textContent=tr('tipTap');tip.hidden=false}else tip.hidden=true;
