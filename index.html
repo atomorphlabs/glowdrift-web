@@ -225,6 +225,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
   padding:calc(16px + env(safe-area-inset-top,0px)) 16px calc(16px + env(safe-area-inset-bottom,0px));
   cursor:default;animation:fadeIn .3s ease both;
 }
+#themeSheet{background:#07081a;backdrop-filter:none;-webkit-backdrop-filter:none}
 .sheet-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
 .sheet-head h2{margin:0;font-family:var(--f-display);font-size:22px;letter-spacing:.02em}
 .sheet-body{overflow-y:auto;display:flex;flex-direction:column;gap:12px;padding-bottom:12px;min-height:0}
@@ -270,19 +271,18 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .th-sec.epic{color:#c08cff}
 .themes{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
 .th-card{position:relative;padding:0;border-radius:20px;overflow:hidden;border:1px solid var(--line);background:var(--glass);aspect-ratio:3/4;display:block;text-align:left}
-.th-card canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.th-card canvas,.th-card img.th-pic{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:cover;-webkit-user-drag:none;user-select:none}
+.th-card.locked:after{content:'';position:absolute;inset:0;background:rgba(7,8,26,.45);pointer-events:none;z-index:1}
 .th-card .th-info{position:absolute;left:0;right:0;bottom:0;padding:26px 12px 10px;background:linear-gradient(180deg,rgba(7,8,26,0),rgba(7,8,26,.88));display:flex;flex-direction:column;gap:2px}
 .th-card b{font-family:var(--f-display);font-size:14px;color:#fff;overflow-wrap:anywhere;hyphens:auto}
 .th-card small{color:var(--muted);font-weight:700;font-size:12px}
 .th-card.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent),0 0 30px rgba(108,242,255,.25)}
 .th-card.sel small{color:var(--accent)}
-.th-card.locked canvas{filter:saturate(.55) brightness(.62)}
 .th-card .th-lock{position:absolute;top:10px;right:10px;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:rgba(7,8,26,.6);border:1px solid var(--line);font-size:13px}
 .th-card.cost small{color:var(--accent)}
-.th-card.epic{border-color:rgba(192,140,255,.7);box-shadow:0 0 22px rgba(192,140,255,.28)}
+.th-card.epic{border-color:rgba(192,140,255,.7)}
 .th-card.epic small{color:#d6b4ff}
-.th-card.epic:before{content:'';position:absolute;inset:-40%;background:conic-gradient(from 0deg,transparent 0 72%,rgba(214,180,255,.55) 82%,transparent 92%);animation:legspin 3.6s linear infinite;pointer-events:none;z-index:1;mix-blend-mode:screen}
-.th-card.epic .th-info,.th-card .th-lock{z-index:2}
+.th-card .th-info,.th-card .th-lock{z-index:2}
 .th-card.shake{animation:shake .35s}
 .th-big{position:relative;inset:auto;height:auto;flex:none;width:min(62vw,210px);aspect-ratio:3/4;border-radius:18px;border:1px solid var(--line);align-self:center;box-shadow:0 14px 50px rgba(0,0,0,.45)}
 .th-gate .th-desc{margin-top:-8px}
@@ -955,7 +955,7 @@ function placeMenuBird(){const cs=document.getElementById('charSpace');if(!cs)re
 function resize(){
   const r=app.getBoundingClientRect(), dpr=Math.min(window.devicePixelRatio||1,LITE?1.5:2);
   cvs.width=Math.max(1,Math.round(r.width*dpr)); cvs.height=Math.max(1,Math.round(r.height*dpr));
-  scale=cvs.height/H; W=cvs.width/scale; if(state!=='menu')bird.x=birdX();
+  scale=cvs.height/H; W=cvs.width/scale; if(state!=='menu')bird.x=birdX(); menuDrawn=0;
 }
 window.addEventListener('resize',resize);
 // Wide screens (tablet landscape, desktop): bird sits a bit further in, so there is room behind it and not too much look-ahead
@@ -2238,7 +2238,7 @@ S.themes=[...new Set(['aurora','dusk','abyss',...(Array.isArray(S.themes)?S.them
 function themeCard(th){
   const own=thOwned(th.id),sel=own&&theme().id===th.id&&!thPeek;
   const st=sel?tr('sSel'):own?tr('sPick'):th.box?tr('rarE'):`✦ ${th.cost}`;
-  return `<button class="th-card${sel?' sel':''}${own?'':' locked'}${th.box?' epic':''}${!own&&th.cost?' cost':''}" data-th="${th.id}"><canvas class="th-live" data-th="${th.id}"></canvas>${own?'':`<span class="th-lock">${th.box?'🎁':'🔒'}</span>`}<span class="th-info"><b>${th.name}</b><small>${st}</small></span></button>`;
+  return `<button class="th-card${sel?' sel':''}${own?'':' locked'}${th.box?' epic':''}${!own&&th.cost?' cost':''}" data-th="${th.id}"><img class="th-pic" alt="" draggable="false" data-th="${th.id}"${THU.has(th.id)?` src="${THU.get(th.id)}"`:''}>${own?'':`<span class="th-lock">${th.box?'🎁':'🔒'}</span>`}<span class="th-info"><b>${th.name}</b><small>${st}</small></span></button>`;
 }
 function renderThemes(){
   $('#themeBank').textContent=S.bank;
@@ -2272,16 +2272,41 @@ $('#thGateNo').onclick=closeThemeGate;
 $('#themeGate').addEventListener('click',e=>{if(e.target.id==='themeGate')closeThemeGate()});
 $('#thGateYes').onclick=()=>{const th=thGateFor;closeThemeGate();if(!th||!th.cost||thOwned(th.id)||S.bank<th.cost)return;
   S.bank-=th.cost;S.themes.push(th.id);S.theme=th.id;ensureAudio();SFX.rec();buzz([20,40,20]);toast(tr('tUnlocked',{s:th.name}));save();renderThemes()};
-/* live previews: visible canvas.th-live elements are redrawn ~30 times a second (15 in light mode) */
-let thTick=0;
-function animThemes(force){
-  if(!force&&(++thTick%(LITE?4:2)))return;
-  const list=document.querySelectorAll('canvas.th-live');if(!list.length)return;
-  const dpr=Math.min(window.devicePixelRatio||1,1.5);
-  list.forEach(cv=>{if(!cv.offsetParent)return;const w=Math.round(cv.clientWidth*dpr),h=Math.round(cv.clientHeight*dpr);if(!w||!h)return;
-    if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
-    const th=TH.find(x=>x.id===cv.dataset.th)||(cv.id==='thGateCv'&&thGateFor);if(th)drawThemeTo(cv,th)});
+/* theme previews are still pictures. Each theme is painted once into a small canvas, ahead of time while the menu is idle,
+   and turned into a plain image (THU: theme id -> data URL). The theme list only shows <img> elements, so scrolling it
+   is ordinary page scrolling: no canvases, no drawing, no animation. The single big preview in the unlock / box popups
+   (canvas.th-live) is copied from the same picture. */
+const TH_STILL={t:1.6,x:420}, THP=new Map(), THU=new Map(), THP_W=270, THP_H=360;
+let thPending=true;
+function thPic(th){let c=THP.get(th.id);if(c)return c;
+  c=document.createElement('canvas');c.width=THP_W;c.height=THP_H;drawThemeTo(c,th,TH_STILL);THP.set(th.id,c);
+  try{THU.set(th.id,c.toDataURL('image/jpeg',.86))}catch(e){}return c}
+function drawLive(cv){
+  const th=TH.find(x=>x.id===cv.dataset.th)||(cv.id==='thGateCv'&&thGateFor);if(!th)return;
+  if(cv._drawn===th.id)return;
+  if(cv.width!==THP_W||cv.height!==THP_H){cv.width=THP_W;cv.height=THP_H}
+  const g=cv.getContext('2d');g.setTransform(1,0,0,1,0,0);g.drawImage(thPic(th),0,0);cv._drawn=th.id;
 }
+const inView=el=>{const r=el.getBoundingClientRect();return r.width&&r.bottom>0&&r.top<innerHeight};
+// fills in what is still missing: popup canvases, and list images whose picture was not ready yet (one per frame, on-screen first)
+function animThemes(force){
+  let left=false;
+  document.querySelectorAll('canvas.th-live').forEach(cv=>{if(cv.offsetParent)drawLive(cv)});
+  let next=null;
+  for(const im of document.querySelectorAll('img.th-pic:not([src])')){
+    if(THU.has(im.dataset.th)){im.src=THU.get(im.dataset.th);continue}
+    left=true;if(!im.offsetParent)continue;if(!next||inView(im)&&!inView(next))next=im}
+  if(next){const th=TH.find(x=>x.id===next.dataset.th);if(th){thPic(th);if(THU.has(th.id))next.src=THU.get(th.id)}}
+  thPending=left||thWarmI<TH.length;
+}
+// paint the previews in the background while the player is in the menu
+let thWarmI=0;
+function thWarmStep(){
+  if(thWarmI>=TH.length)return;
+  if(state==='menu'){const th=TH[thWarmI++];if(!THP.has(th.id))thPic(th)}
+  (window.requestIdleCallback||((f)=>setTimeout(f,120)))(thWarmStep,{timeout:600});
+}
+setTimeout(thWarmStep,1500);
 
 /* ---------- Effects: auto / full / light ---------- */
 function applyFx(){const was=LITE;LITE=S.fx==='lite'||(S.fx!=='full'&&autoLite);if(was!==LITE&&typeof cvs!=='undefined'){warmKey='';if(state==='play'||state==='paused')resPend=1;else resize()}}
@@ -2300,12 +2325,16 @@ function fxWatch(dt){
 }
 
 /* ---------- Loop ---------- */
-let last=performance.now();
+let last=performance.now(); var menuDrawn=0; // var: resize() may run before this line
 function loop(now){
   const rawDt=(now-last)/1000; fxWatch(rawDt);
   let dt=Math.min(rawDt,1/30); last=now;
+  // while a full-screen sheet covers the menu, the game stands completely still: no update, no drawing.
+  // Scrolling a list in a sheet then has the phone to itself.
+  if(state==='menu'&&menuDrawn&&document.querySelector('.sheet:not([hidden])')){if(thPending)animThemes();requestAnimationFrame(loop);return}
   if(state!=='paused'){const steps=Math.ceil(dt/(1/120));for(let i=0;i<steps;i++)update(dt/steps)}
-  render(); animThemes(); requestAnimationFrame(loop);
+  render();menuDrawn=1;
+  if(thPending)animThemes(); requestAnimationFrame(loop);
 }
 SKINS.forEach(o=>Object.defineProperty(o,'name',{get:()=>tr('skin_'+o.id)}));
 {const NN={en:['Puff','Glow Fox'],nl:['Wolkje','Gloedvos'],fr:['Nuageon','Renard lueur'],de:['Wölkchen','Glühfuchs'],es:['Nubecita','Zorro brillo'],pt:['Nuvenzinha','Raposa brilho']};for(const l in NN)if(I18N[l]){I18N[l].char_wolk=NN[l][0];I18N[l].char_vos=NN[l][1]}}
