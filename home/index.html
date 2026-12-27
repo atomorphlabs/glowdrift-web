@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Glowdrift – one-tap arcade game</title>
+<meta name="description" content="Tap to glide a glowing ghost through neon gates. Free on Android and in your browser, with no ads, no account and no tracking.">
+<link rel="canonical" href="https://atomorphlabs.github.io/glowdrift-web/home/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://atomorphlabs.github.io/glowdrift-web/home/">
+<meta property="og:title" content="Glowdrift: one tap, endless glow">
+<meta property="og:description" content="Tap to glide a glowing ghost through neon gates. Free on Android and in your browser.">
+<meta property="og:image" content="https://atomorphlabs.github.io/glowdrift-web/home/img/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#07081a">
+<link rel="icon" href="../favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="48x48" href="../icons/favicon-48.png">
+<link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+<link rel="preload" as="image" href="img/c-spook.webp">
+<link rel="stylesheet" href="../fonts/fonts.css">
+<style>
+:root{color-scheme:dark;--ink:#07081a;--night:#120f3a;--plum:#2a1552;--text:#eef0ff;--soft:#b9bee6;--cyan:#6cf2ff;--violet:#b48cff;--line:rgba(190,200,255,.2);
+  --display:'Unbounded','Segoe UI',system-ui,sans-serif;--gut:max(5vw,16px)}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--ink);color:var(--text);font:17px/1.55 'Manrope',system-ui,-apple-system,'Segoe UI',sans-serif;overflow-x:clip}
+h1,h2,h3,p,ul,dl,dd{margin:0}
+h1,h2{font-family:var(--display);font-weight:800;line-height:1.08;text-wrap:balance}
+h1{font-size:clamp(34px,5vw,64px)}
+h2{font-size:clamp(27px,3.5vw,46px)}
+h3{font-size:20px;line-height:1.25;font-weight:800}
+img{max-width:100%;display:block}
+a{color:inherit}
+:focus-visible{outline:3px solid var(--cyan);outline-offset:3px}
+.in{width:min(1240px,100% - 2*var(--gut));margin-inline:auto}
+.band{padding-block:clamp(64px,8vw,116px)}
+.lead{color:var(--soft);max-width:56ch;margin-top:16px;text-wrap:pretty}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:54px;padding:8px 28px;border-radius:999px;font:700 15px/1.2 var(--display);text-decoration:none;text-align:center;transition:transform .15s}
+.btn:active{transform:scale(.97)}
+.main{background:linear-gradient(90deg,var(--cyan),var(--violet));color:#0a0b24}
+.main:hover{background:linear-gradient(90deg,#a4f7ff,#cbb0ff)}
+.side{border:2px solid var(--text);background:rgba(7,8,26,.55)}
+.side:hover{background:var(--text);color:var(--ink)}
+
+/* hero */
+.hero{position:relative;height:max(720px,min(100svh,980px));background:linear-gradient(#060719,#120f3a 45%,#2a1552 85%,#3a1a5c);overflow:hidden}
+#sky{position:absolute;inset:0;width:100%;height:100%;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+#sky:focus-visible{outline-offset:-6px}
+.top{position:relative;display:flex;justify-content:space-between;align-items:center;padding-top:20px;pointer-events:none}
+.top>*{pointer-events:auto}
+.top img{width:clamp(150px,17vw,210px);height:auto}
+select{appearance:none;font-family:inherit;font-size:16px;font-weight:600;color:var(--text);min-height:44px;padding:0 40px 0 16px;border-radius:999px;border:1px solid var(--line);
+  background:rgba(7,8,26,.6) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23eef0ff' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 16px center}
+option{background:var(--night)}
+#copy{position:relative;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:20px clamp(24px,5vw,80px);align-items:end;padding-top:clamp(28px,5vh,60px);pointer-events:none}
+#copy a{pointer-events:auto}
+#copy p{font-size:clamp(17px,1.5vw,20px);color:var(--text);max-width:40ch}
+.go{display:flex;flex-wrap:wrap;gap:12px;margin-top:20px}
+#hint{position:absolute;left:0;right:0;bottom:14px;text-align:center;font-weight:700;font-size:15px;padding-inline:16px;pointer-events:none}
+
+/* gates */
+#play{background:var(--ink)}
+.gates{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:clamp(28px,4vw,52px);border-bottom:2px solid var(--cyan)}
+.gates svg{width:100%;display:block}
+.rules{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:24px}
+.rules div{padding-inline:clamp(8px,2vw,28px)}
+.rules p{color:var(--soft);margin-top:6px}
+
+/* worlds */
+#worlds{background:var(--night)}
+.stage{position:relative;margin-top:36px;height:clamp(380px,46vw,640px);overflow:hidden;background:var(--ink)}
+.stage>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:78% 100%}
+.stage .fly{inset:auto;left:46%;top:46%;width:clamp(130px,15vw,220px);height:auto;translate:-50% -50%}
+.pick{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}
+.pick button{font-family:inherit;font-size:15px;font-weight:700;line-height:1.2;min-height:44px;padding:6px 16px;border-radius:999px;border:1px solid var(--line);background:none;color:var(--text);cursor:pointer}
+.pick button:hover{border-color:var(--text)}
+.pick [aria-pressed=true]{background:var(--cyan);border-color:var(--cyan);color:var(--ink)}
+#how{margin-top:18px;min-height:1.6em;color:var(--soft)}
+#how b{color:var(--text)}
+
+/* characters */
+#cast{background:var(--plum)}
+.cast{list-style:none;padding:0;margin-top:clamp(24px,4vw,48px);display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:28px 8px;text-align:center;font-size:15px;line-height:1.25}
+.cast li{display:flex;flex-direction:column;justify-content:flex-end;hyphens:auto}
+.cast img{width:100%;height:auto;margin-bottom:-6px}
+.cast b{display:block}
+.cast span{color:#cfc4f2;font-size:14px}
+.cast li:first-child{grid-area:span 2/span 2;font-size:22px}
+.cast li:first-child span{font-size:16px}
+
+/* daily + insights */
+#days{background:var(--ink)}
+.two{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,.75fr);gap:clamp(32px,7vw,110px);align-items:center}
+dl{margin-top:32px}
+dl div{display:grid;grid-template-columns:minmax(0,13em) minmax(0,1fr);gap:4px 24px;padding-block:18px;border-top:1px solid var(--line)}
+dt{font-weight:800}
+dd{color:var(--soft)}
+.shot{width:min(100%,360px);justify-self:center}
+.shot img{border-radius:34px;border:8px solid #23265c;width:100%;height:auto}
+figcaption{font-size:14px;color:var(--soft);text-align:center;margin-top:12px}
+figure{margin:0}
+
+/* get */
+#get{background:var(--cyan);color:var(--ink)}
+#get :focus-visible{outline-color:var(--ink)}
+.ways{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 clamp(24px,5vw,72px);margin-top:36px}
+.ways>div{border-top:2px solid var(--ink);padding-block:22px 30px;display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.ways p{max-width:46ch}
+.dark{background:var(--ink);color:var(--text);margin-top:10px}
+.dark:hover{background:var(--plum)}
+.facts{display:flex;flex-wrap:wrap;gap:8px 28px;list-style:none;padding:26px 0 0;border-top:2px solid var(--ink);font-weight:800}
+footer{padding-block:36px;color:var(--soft)}
+footer .in{display:flex;flex-wrap:wrap;gap:8px 28px;align-items:center;justify-content:space-between}
+footer nav{display:flex;flex-wrap:wrap;gap:0 24px}
+footer a{display:inline-flex;align-items:center;min-height:44px}
+footer a:hover{color:var(--text)}
+
+@media(max-width:860px){
+  #copy{grid-template-columns:minmax(0,1fr)}
+  .hero{height:max(720px,min(100svh,900px))}
+  .cast{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .two{grid-template-columns:minmax(0,1fr)}
+  dl div{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:640px){
+  .btn{padding-inline:22px}
+  .gates,.rules{display:contents}
+  #play .in{display:grid}
+  .gates svg{border-bottom:2px solid var(--cyan)}
+  .rules div{padding:14px 0 34px}
+  #play .o1{order:1}#play .o2{order:2}#play .o3{order:3}
+  #play .lead{margin-bottom:28px}
+  .cast{font-size:13px;gap:20px 6px}.cast span{font-size:13px}
+  .ways{grid-template-columns:minmax(0,1fr)}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.btn{transition:none}}
+</style>
+</head>
+<body>
+<header class="hero">
+  <canvas id="sky" tabindex="0" role="button" aria-label="Try it: tap or press space to make the ghost float" data-a="aSky"></canvas>
+  <div class="in top">
+    <img src="../brand/wordmark-plain.svg" width="1306" height="260" alt="Glowdrift">
+    <select id="lang" aria-label="Language"></select>
+  </div>
+  <div class="in" id="copy">
+    <h1 data-t="h1">One tap. Endless glow.</h1>
+    <div>
+      <p data-t="sub">Tap to glide a glowing ghost through neon gates. How far can you drift?</p>
+      <div class="go">
+        <a class="btn main" href="../" data-t="playNow">Play in your browser</a>
+        <a class="btn side" href="https://play.google.com/store/apps/details?id=glowdrift.launch" data-t="gplay">Get it on Google Play</a>
+      </div>
+    </div>
+  </div>
+  <div id="hint" aria-live="polite"></div>
+</header>
+
+<main>
+<section class="band" id="play"><div class="in">
+  <div><h2 data-t="h2play">Easy to learn, hard to put down</h2>
+  <p class="lead" data-t="pPlay">Tap to float, let go to fall. How you pass a gate decides what you get for it.</p></div>
+  <div class="gates" id="gates" aria-hidden="true"></div>
+  <div class="rules">
+    <div class="o1"><h3 data-t="r1">Straight through the middle</h3><p data-t="r1p">A perfect pass earns a crystal. String them together to build a streak.</p></div>
+    <div class="o2"><h3 data-t="r2">Skim the edge</h3><p data-t="r2p">Time slows down for a moment and you score an extra point.</p></div>
+    <div class="o3"><h3 data-t="r3">Grab a power-up</h3><p data-t="r3p">A shield takes one hit for you. There is also a magnet, a phase mode and a star that breaks gates.</p></div>
+  </div>
+</div></section>
+
+<section class="band" id="worlds">
+  <div class="in"><h2 data-t="h2worlds">Fifteen worlds to fly through</h2>
+  <p class="lead" data-t="pWorlds">Every world plays the same, so a new look never costs you your record. Pick one to see it.</p></div>
+  <div class="stage"><img id="world" src="img/t-dusk.webp" width="1600" height="900" alt=""><img class="fly" id="flyer" src="img/c-spook.webp" width="400" height="400" alt=""></div>
+  <div class="in"><p id="how" aria-live="polite"></p><div class="pick" id="pick"></div></div>
+</section>
+
+<section class="band" id="cast"><div class="in">
+  <h2 data-t="h2cast">Start as Ghostie, level up to the rest</h2>
+  <p class="lead" data-t="pCast">Thirteen characters unlock as you play. Skins recolour every one of them, and sixteen of those skins only come out of mystery boxes.</p>
+  <ul class="cast" id="castList"></ul>
+</div></section>
+
+<section class="band" id="days"><div class="in two">
+  <div>
+    <h2 data-t="h2days">A reason to come back tomorrow</h2>
+    <dl>
+      <div><dt data-t="d1">Daily challenge</dt><dd data-t="d1p">One new course a day, the same for every player.</dd></div>
+      <div><dt data-t="d2">Three missions</dt><dd data-t="d2p">Small goals that change every day and pay out in crystals.</dd></div>
+      <div><dt data-t="d3">Mystery box</dt><dd data-t="d3p">You get one every five runs, paid for by playing.</dd></div>
+      <div><dt data-t="d4">Insights</dt><dd data-t="d4p">See your trend, the time of day you fly best and what you usually crash into.</dd></div>
+    </dl>
+  </div>
+  <figure class="shot"><img id="shot" src="img/insights-en.webp" width="780" height="2020" loading="lazy" alt="The Insights screen in Glowdrift" data-alt="aShot"><figcaption data-t="cap">The Insights screen, with example scores</figcaption></figure>
+</div></section>
+
+<section class="band" id="get"><div class="in">
+  <h2 data-t="h2get">Play it on what you have</h2>
+  <div class="ways">
+    <div><h3 data-t="g1">Android phone or tablet</h3><p data-t="g1p">Install the app from Google Play.</p><a class="btn dark" href="https://play.google.com/store/apps/details?id=glowdrift.launch" data-t="gplay">Get it on Google Play</a></div>
+    <div><h3 data-t="g2">Any browser</h3><p data-t="g2p">Nothing to install. The game opens straight away.</p><a class="btn dark" href="../" data-t="playNow">Play in your browser</a></div>
+    <div><h3>Windows</h3><p data-t="g3p">Open the game in Edge or Chrome and choose Install app in the address bar. It then runs in its own window.</p></div>
+    <div><h3 data-t="g4">iPhone and iPad</h3><p data-t="g4p">Open the game in Safari, tap Share and choose Add to Home Screen.</p></div>
+  </div>
+  <ul class="facts"><li data-t="f1">No ads</li><li data-t="f2">No account</li><li data-t="f3">No tracking</li><li data-t="f4">Works offline</li><li data-t="f5">Six languages</li></ul>
+</div></section>
+</main>
+
+<footer><div class="in"><span>© 2026 Atomorph Labs</span><nav><a href="../support.html" data-t="support">Support</a><a href="../privacy.html" data-t="privacy">Privacy</a><a href="mailto:atomorphlabs@gmail.com">atomorphlabs@gmail.com</a></nav></div></footer>
+
+<script src="text.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+/* ---------- Language: ?lang=, then the game's own setting, then the browser ---------- */
+const EN={};document.querySelectorAll('[data-t]').forEach(e=>EN[e.dataset.t]=e.textContent);
+Object.assign(EN,TEXT.en,{aSky:$('#sky').getAttribute('aria-label'),aShot:$('#shot').alt});
+let lang='en',world='dusk';
+const tr=(k,v)=>((TEXT[lang]||{})[k]||EN[k]||k).replace('{n}',v);
+function firstLang(){
+  let saved;try{saved=JSON.parse(localStorage.getItem('luma.glide.v1')||'{}').lang}catch(e){}
+  return [new URLSearchParams(location.search).get('lang'),saved,...(navigator.languages||[]).map(l=>l.slice(0,2))].find(l=>NAMES[l])||'en';
+}
+const CAST=[['spook',1],['glimmer',2],['pingu',3],['kwal',4],['uil',5],['bij',6],['vis',7],['slijm',9],['draak',10],['feniks',12],['wolk',14],['ufo',18],['vos',22]];
+const WORLDS={aurora:['free','spook'],dusk:['free','spook'],abyss:['free','vis'],neon:['shop','uil'],candy:['shop','glimmer'],sakura:['shop','wolk'],jungle:['shop','slijm'],hippie:['shop','bij'],ice:['box','pingu'],hell:['box','draak'],psy:['box','kwal'],horizon:['box','ufo'],whale:['box','kwal'],prism:['box','vos'],retro:['box','ufo']};
+$('#lang').innerHTML=Object.entries(NAMES).map(([k,v])=>`<option value="${k}">${v.label}</option>`).join('');
+$('#pick').innerHTML=Object.keys(WORLDS).map(k=>`<button type="button" data-w="${k}"></button>`).join('');
+$('#castList').innerHTML=CAST.map(([k])=>`<li><img src="img/c-${k}.webp" width="400" height="400" loading="lazy" alt=""><b></b><span></span></li>`).join('');
+function showWorld(){
+  $('#world').src=`img/t-${world}.webp`;$('#flyer').src=`img/c-${WORLDS[world][1]}.webp`;
+  document.querySelectorAll('[data-w]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.w===world));
+  $('#how').innerHTML=`<b>${NAMES[lang].t[world]}.</b> ${tr(WORLDS[world][0])}`;
+}
+function setLang(l){
+  lang=l;document.documentElement.lang=l;$('#lang').value=l;
+  document.querySelectorAll('[data-t]').forEach(e=>e.textContent=tr(e.dataset.t));
+  $('#sky').setAttribute('aria-label',tr('aSky'));$('#shot').alt=tr('aShot');$('#shot').src=`img/insights-${l}.webp`;
+  document.querySelectorAll('[data-w]').forEach(b=>b.textContent=NAMES[l].t[b.dataset.w]);
+  document.querySelectorAll('#castList li').forEach((li,i)=>{li.children[1].textContent=NAMES[l].c[CAST[i][0]];li.children[2].textContent=tr('lvl',CAST[i][1])});
+  showWorld();$('#hint').textContent=tr('hint');
+}
+$('#lang').onchange=e=>{setLang(e.target.value);layout()};
+$('#pick').onclick=e=>{const b=e.target.closest('[data-w]');if(b){world=b.dataset.w;showWorld()}};
+
+/* ---------- The three ways through a gate ---------- */
+const lip=(y,h)=>`<rect x="152" y="${y}" width="96" height="7" rx="3" fill="hsl(${h},100%,82%)"/>`;
+const pipe=(y,hh,h)=>`<rect x="158" y="${y}" width="84" height="${hh}" fill="hsl(${h},90%,70%)" opacity=".28"/><rect x="170" y="${y}" width="3" height="${hh}" fill="#fff" opacity=".25"/>`;
+const gate=(a,b,h)=>pipe(0,a,h)+lip(a-7,h)+pipe(b,400-b,h)+lip(b,h);
+const ghost=y=>`<image href="img/c-spook.webp" x="135" y="${y-62}" width="130" height="130"/>`;
+const word=(y,s,c)=>`<text x="272" y="${y}" fill="${c}" font-family="Unbounded,sans-serif" font-weight="800" font-size="22">${s}</text>`;
+const way=(d)=>`<path d="${d}" fill="none" stroke="#6cf2ff" stroke-width="3" stroke-dasharray="2 12" stroke-linecap="round" opacity=".8"/>`;
+$('#gates').innerHTML=[
+  gate(110,290,200)+way('M0 250C60 250 90 200 200 200S340 262 400 262')+ghost(200)+word(170,'+1 ✦','#6cf2ff'),
+  gate(150,322,265)+way('M0 262C70 262 110 284 200 284S330 190 400 190')+ghost(284)+word(196,'+1','#ff9fc0'),
+  gate(90,270,320)+way('M0 190C70 190 110 180 200 180S330 240 400 240')+ghost(180)+'<circle cx="200" cy="183" r="52" fill="none" stroke="#bff6ff" stroke-width="3" stroke-dasharray="11 9"/>',
+].map((s,i)=>`<svg class="o${i+1}" viewBox="0 0 400 400">${s}</svg>`).join('');
+
+/* ---------- Hero: a small playable flight. It steers itself until the visitor taps. ---------- */
+const cv=$('#sky'),c=cv.getContext('2d'),still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const spr=new Image();spr.src='img/c-spook.webp';
+const GROUND=64,GAP=196,SP=330,R=17;
+let w,h,u,W,H,bx,gates=[],mine=false,score=0,wx=640,y=0,vy=0,rot=0,rest=0,pop=0,t=0,on=true,last=0,playTop=0;
+const stars=Array.from({length:90},(_,i)=>{const r=s=>{const x=Math.sin(i*127.1+s*311.7)*43758.5;return x-Math.floor(x)};return{x:r(1),y:r(2),z:.3+r(3)*.7}});
+const flight=()=>H-GROUND;
+const newY=()=>GAP/2+34+Math.random()*Math.max(20,flight()-GAP-68);
+function layout(){
+  const b=cv.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);w=b.width;h=b.height;
+  cv.width=w*d;cv.height=h*d;
+  playTop=$('#copy').getBoundingClientRect().bottom-b.top+12;
+  u=Math.max(.72,Math.min(1.3,(h-playTop)/430));W=w/u;H=(h-playTop)/u;bx=Math.max(90,W*.24);
+  if(!gates.length)for(let x=bx+(still?150:260);x<W+SP;x+=SP)gates.push({x,y:newY(),n:gates.length});
+  gates.forEach(g=>g.y=Math.min(g.y,flight()-GAP/2-30));
+  if(!y||y>flight())y=flight()*.45;
+  draw();
+}
+function flap(){
+  if(rest>0)return;
+  if(!mine){mine=true;score=0;$('#hint').textContent=tr('steer')}
+  vy=-560;if(!on)return;if(!last)requestAnimationFrame(loop);
+}
+function crash(){
+  $('#hint').textContent=score?tr(score===1?'end1':'end',score):tr('end0');
+  mine=false;rest=1.1;vy=-300;
+}
+function step(dt){
+  t+=dt;pop=Math.max(0,pop-dt*2.5);
+  const v=rest>0?0:205;wx+=v*dt;vy=Math.min(vy+2000*dt,900);y+=vy*dt;rot+=(Math.max(-.5,Math.min(1.1,vy/750))-rot)*Math.min(1,dt*9);
+  if(rest>0){rest-=dt;y=Math.min(y,flight()-R);if(rest<=0){gates.forEach(g=>g.x+=Math.max(0,bx+240-gates[0].x));y=Math.min(y,flight()*.5);vy=-400}return}
+  const nx=gates.find(g=>g.x+84>bx-R);
+  if(!mine&&nx&&y>nx.y+38&&vy>-80)vy=-560;
+  y=Math.max(y,-40);
+  if(y>flight()-R){y=flight()-R;if(mine)return crash();vy=-560}
+  for(const g of gates){
+    g.x-=v*dt;
+    const inX=bx+R-5>g.x&&bx-R+5<g.x+84;
+    if(mine&&inX&&Math.abs(y-g.y)>GAP/2-R+5)return crash();
+    if(!g.done&&g.x+42<bx){g.done=true;if(mine){score++;pop=1}}
+  }
+  if(gates[0].x<-120){const l=gates[gates.length-1];gates.shift();gates.push({x:l.x+SP,y:newY(),n:l.n+1})}
+}
+const ridge=(x,s)=>(Math.sin(x*.0042+s)*.5+Math.sin(x*.011+s*2.1)*.3+Math.sin(x*.027+s*3.3)*.2)*.5+.5;
+function rr(x,yy,ww,hh,r){c.beginPath();c.roundRect?c.roundRect(x,yy,ww,hh,r):c.rect(x,yy,ww,hh);c.fill()}
+function draw(){
+  const d=cv.width/w;c.setTransform(d,0,0,d,0,0);c.clearRect(0,0,w,h);
+  for(const s of stars){c.fillStyle=`rgba(220,230,255,${s.z*(s.y*h*.8<playTop?.22:.7)})`;c.fillRect(((s.x*w*1.2-wx*s.z*.04)%(w*1.2)+w*1.2)%(w*1.2)-w*.1,s.y*h*.8,1.4+s.z,1.4+s.z)}
+  c.setTransform(d*u,0,0,d*u,0,d*playTop);
+  const G=flight();
+  for(const [par,col,amp,seed,base] of [[.06,'#2c1a5e',170,2.6,G-90],[.12,'#1f1550',140,1.3,G-50],[.3,'#140e38',90,4.2,G-6]]){
+    c.fillStyle=col;c.beginPath();c.moveTo(-10,H);for(let x=-10;x<=W+14;x+=14)c.lineTo(x,base-amp*ridge(x+wx*par,seed));c.lineTo(W+14,H);c.fill()}
+  for(const g of gates){
+    const hue=195+g.n*17%110,a=g.y-GAP/2,b=g.y+GAP/2,up=Math.max(60,a),f=c.createLinearGradient(0,a-up,0,a);
+    f.addColorStop(0,`hsla(${hue},90%,72%,0)`);f.addColorStop(1,`hsla(${hue},90%,72%,.42)`);
+    c.fillStyle=f;c.fillRect(g.x,a-up,84,up);
+    c.fillStyle=`hsla(${hue},90%,72%,.32)`;c.fillRect(g.x,b,84,G-b);
+    c.fillStyle=`hsla(${hue},100%,92%,.3)`;c.fillRect(g.x+12,b+16,3,G-b-16);
+    c.fillStyle=`hsla(${hue},100%,75%,.25)`;rr(g.x-9,a-11,102,14,7);rr(g.x-9,b-4,102,14,7);
+    c.fillStyle=`hsl(${hue},100%,84%)`;rr(g.x-5,a-7,94,7,3);rr(g.x-5,b,94,7,3);
+  }
+  const gg=c.createLinearGradient(0,G,0,H);gg.addColorStop(0,'#1a1046');gg.addColorStop(1,'#07081a');c.fillStyle=gg;c.fillRect(0,G,W,GROUND+4);
+  c.fillStyle='rgba(108,242,255,.25)';c.fillRect(0,G-3,W,8);c.fillStyle='#6cf2ff';c.fillRect(0,G,W,2);
+  c.globalCompositeOperation='lighter';
+  for(let i=1;i<9;i++){c.fillStyle=`rgba(140,190,255,${.13*(1-i/9)})`;c.beginPath();c.arc(bx-i*9,y+8+Math.sin(t*8+i*.7)*2-vy*.0012*i*9,20-i*1.7,0,7);c.fill()}
+  c.globalCompositeOperation='source-over';
+  if(spr.complete&&spr.naturalWidth){c.save();c.translate(bx,y);c.rotate(rot*.45);const z=112;c.drawImage(spr,-z/2,-z*.475,z,z);c.restore()}
+  if(mine){c.fillStyle='#eef0ff';c.font=`800 ${44+pop*12}px Unbounded,sans-serif`;c.textAlign='center';c.fillText(score,bx,Math.max(48,y-62))}
+}
+function loop(now){
+  if(!on||(still&&!mine&&rest<=0)){last=0;return}
+  const dt=Math.min(.034,last?(now-last)/1000:.016);last=now;step(dt);draw();requestAnimationFrame(loop);
+}
+const start=()=>{if(!last&&on){last=performance.now();requestAnimationFrame(loop)}};
+spr.onload=draw;
+cv.addEventListener('pointerdown',e=>{if(e.button===0){flap();start()}});
+cv.addEventListener('keydown',e=>{if((e.key===' '||e.key==='Enter')){e.preventDefault();if(!e.repeat){flap();start()}}});
+new IntersectionObserver(e=>{on=e[0].isIntersecting;if(on)start()}).observe(cv);
+addEventListener('resize',layout);
+setLang(firstLang());layout();document.fonts&&document.fonts.ready.then(layout);
+if(!still)start();
+}
+</script>
+</body>
+</html>
